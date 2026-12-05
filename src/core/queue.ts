@@ -12,6 +12,8 @@ export interface QueueSong extends VideoMeta {
 /** 列表中的一项。key 只在内存中区分同一首歌被点了多次，不持久化。 */
 export interface QueueItem extends QueueSong {
   key: string;
+  /** 从第几秒开始唱（来自链接里的 t= 参数，只对这一项生效，不持久化） */
+  start?: number;
 }
 
 export interface QueueState {
@@ -26,9 +28,10 @@ export interface QueueState {
 export const EMPTY_QUEUE: QueueState = { current: null, upcoming: [], finished: false };
 
 let keySeq = 0;
-export function makeItem(song: QueueSong): QueueItem {
+export function makeItem(song: QueueSong, start = 0): QueueItem {
   keySeq += 1;
   return {
+    ...(start > 0 ? { start } : {}),
     key: `q${Date.now().toString(36)}-${keySeq}`,
     videoId: song.videoId,
     title: song.title,
@@ -42,9 +45,14 @@ export function isSinging(s: QueueState): boolean {
   return s.current !== null && !s.finished;
 }
 
-/** 首页“已点 N 首”：正在唱的 + 待唱的 */
+/** 正在唱的 + 待唱的 */
 export function totalCount(s: QueueState): number {
   return (s.current ? 1 : 0) + s.upcoming.length;
+}
+
+/** 首页 / 已点列表的“已点 N 首”：只算待唱的，不算正在唱的那首 */
+export function upcomingCount(s: QueueState): number {
+  return s.upcoming.length;
 }
 
 /** 加到已点列表末尾。当前没有歌时直接成为正在唱。 */
@@ -55,8 +63,8 @@ export function enqueue(s: QueueState, song: QueueSong): QueueState {
 }
 
 /** 立即唱这首（替换正在唱，已点列表不变） */
-export function playNow(s: QueueState, song: QueueSong): QueueState {
-  return { current: makeItem(song), upcoming: s.upcoming, finished: false };
+export function playNow(s: QueueState, song: QueueSong, start = 0): QueueState {
+  return { current: makeItem(song, start), upcoming: s.upcoming, finished: false };
 }
 
 export function remove(s: QueueState, key: string): QueueState {

@@ -107,12 +107,15 @@ describe('辅助函数', () => {
       'https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DmNKW_JjGnNQ&format=json',
     );
   });
-  it('playerErrorMessage 覆盖常见错误码', () => {
-    for (const code of [2, 5, 100, 101, 150]) {
-      expect(playerErrorMessage(code)).toContain(String(code));
+  it('playerErrorMessage 是给用户看的短句，不含错误码和技术名词', () => {
+    for (const code of [2, 5, 100, 101, 150, 999]) {
+      const msg = playerErrorMessage(code);
+      expect(msg).not.toMatch(/\d/);
+      expect(msg).not.toMatch(/嵌入|错误码|iframe|api/i);
+      expect(msg.length).toBeLessThanOrEqual(16);
     }
-    expect(playerErrorMessage(150)).toContain('嵌入');
-    expect(playerErrorMessage(999)).toContain('999');
+    expect(playerErrorMessage(150)).toBe('这首歌不能在这里播放');
+    expect(playerErrorMessage(101)).toBe('这首歌不能在这里播放');
   });
 });
 
@@ -143,7 +146,7 @@ describe('fetchVideoMeta', () => {
     const err = await fetchVideoMeta(ID, f).catch((e) => e);
     expect(err).toBeInstanceOf(OEmbedError);
     expect(err.kind).toBe('not-found');
-    expect(err.message).toMatch(/不存在|禁止/);
+    expect(err.message).toMatch(/找不到|不能/);
   });
 
   it('网络错误 → network 中文提示', async () => {

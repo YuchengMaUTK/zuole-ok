@@ -132,27 +132,27 @@ export async function fetchVideoMeta(
     res = await fetchImpl(oEmbedUrl(videoId), { signal, credentials: 'omit' });
   } catch (err) {
     if ((err as { name?: string })?.name === 'AbortError') throw err;
-    throw new OEmbedError('network', '网络连接失败，无法获取视频信息，请检查网络后重试。');
+    throw new OEmbedError('network', '网络好像断了，请检查网络后重试。');
   }
   if (res.status === 401 || res.status === 403 || res.status === 404) {
     throw new OEmbedError(
       'not-found',
-      '这个视频不存在、已设为私享，或者作者禁止在其他网站嵌入播放，换一个伴奏视频试试。',
+      '这首歌找不到，或者不能在这里播放，换一个伴奏试试。',
       res.status,
     );
   }
   if (!res.ok) {
-    throw new OEmbedError('bad-response', `YouTube 暂时无法返回视频信息（HTTP ${res.status}），请稍后再试。`, res.status);
+    throw new OEmbedError('bad-response', '暂时查不到这首歌的信息，请稍后再试。', res.status);
   }
   let data: unknown;
   try {
     data = await res.json();
   } catch {
-    throw new OEmbedError('bad-response', 'YouTube 返回的数据无法识别，请稍后再试。');
+    throw new OEmbedError('bad-response', '暂时查不到这首歌的信息，请稍后再试。');
   }
   const d = data as Record<string, unknown>;
   if (typeof d.title !== 'string') {
-    throw new OEmbedError('bad-response', 'YouTube 返回的数据无法识别，请稍后再试。');
+    throw new OEmbedError('bad-response', '暂时查不到这首歌的信息，请稍后再试。');
   }
   return {
     title: d.title,
@@ -162,19 +162,20 @@ export async function fetchVideoMeta(
   };
 }
 
-/** IFrame Player onError 错误码 → 中文提示 */
+/**
+ * IFrame Player onError 错误码 → 给用户看的短句（不含错误码和技术名词；错误码只写 console）。
+ * 调用方会在后面接“已为你跳到下一首”或“换一首试试”。
+ */
 export function playerErrorMessage(code: number): string {
   switch (code) {
     case 2:
-      return '视频参数无效（错误码 2），请检查链接是否完整。';
-    case 5:
-      return '浏览器无法播放这个视频（错误码 5），可以刷新页面重试，或在 YouTube 打开。';
+      return '这个链接好像不完整';
     case 100:
-      return '视频不存在或已被删除、设为私享（错误码 100）。';
+      return '这首歌已经找不到了';
     case 101:
     case 150:
-      return `视频作者不允许在其他网站嵌入播放（错误码 ${code}），请在 YouTube 打开，或换一个伴奏视频。`;
+      return '这首歌不能在这里播放';
     default:
-      return `播放器出错了（错误码 ${code}），请在 YouTube 打开试试。`;
+      return '这首歌暂时播放不了';
   }
 }
