@@ -29,7 +29,7 @@ export function useVideoLookup() {
     if (!parsed) {
       setState({
         kind: 'error',
-        message: '没认出这是 YouTube 视频链接。支持 youtube.com/watch?v=…、youtu.be/…、/shorts/…、/embed/… 等格式。',
+        message: '没认出这个链接，请粘贴 YouTube 视频链接。',
       });
       return null;
     }
@@ -46,7 +46,7 @@ export function useVideoLookup() {
       if (ac.signal.aborted) return null;
       setState({
         kind: 'error',
-        message: err instanceof OEmbedError ? err.message : '获取视频信息失败，请稍后重试。',
+        message: err instanceof OEmbedError ? err.message : '暂时查不到这首歌的信息，请稍后再试。',
       });
       return null;
     }

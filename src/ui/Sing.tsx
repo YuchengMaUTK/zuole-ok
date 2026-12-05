@@ -1,63 +1,130 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { canonicalWatchUrl, fetchVideoMeta, OEmbedError, playerErrorMessage } from '../core/youtube';
+import { canonicalWatchUrl, fetchVideoMeta, playerErrorMessage } from '../core/youtube';
 import { peekNext } from '../core/queue';
-import { loadYouTubeApi, PlayerState, playerStateLabel, type YTPlayer } from './youtubeApi';
-import { formatTime } from './format';
+import { visibilityAction } from '../core/session';
+import { displayTitle } from '../core/title';
 import { isIpHost } from '../core/origin';
-import { MicPanel } from './MicPanel';
 import { loadSettings, saveSettings, type MixerSettings } from '../core/settings';
+import { loadYouTubeApi, PlayerState, type YTPlayer } from './youtubeApi';
+import { formatTime } from './format';
 import { queueStore, useQueue } from './queueStore';
-import { QueueAdder, QueueList } from './QueuePanel';
+import { QueueAdder, QueueList, type NoticeInput } from './QueuePanel';
+import { SettingsDrawer } from './SettingsDrawer';
+import { useMic } from './useMic';
+import { Icon, type IconName } from './icons';
 
 interface Props {
-  /** 只对进入演唱页时的第一首生效（来自链接里的 t= 参数） */
-  initialStart: number;
+  /** 演唱页是否显示。回首页时只是隐藏并暂停，播放器和麦克风都不卸载。 */
+  active: boolean;
   onHome: () => void;
 }
 
 const EMPTY_MSG = '已点列表空了，粘贴链接继续点歌';
-/** 出错后显示提示多久再自动跳到下一首 */
-const SKIP_DELAY_MS = 2500;
+const NOTICE_MS = 5000;
+const ERROR_NOTICE_MS = 9000;
 
-export function Sing({ initialStart, onHome }: Props) {
+interface Notice extends NoticeInput {
+  id: number;
+  /** 只在正在唱的是这一项时显示 */
+  forKey?: string;
+}
+
+function IconButton({
+  icon,
+  label,
+  onClick,
+  pressed,
+  disabled,
+  className = '',
+}: {
+  icon: IconName;
+  label: string;
+  onClick: () => void;
+  pressed?: boolean;
+  disabled?: boolean;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      className={`icon-btn ${className}`}
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      aria-pressed={pressed}
+      disabled={disabled}
+    >
+      <Icon name={icon} />
+    </button>
+  );
+}
+
+function Slider({ label, value, max, step, onChange }: { label: string; value: number; max: number; step: number; onChange: (v: number) => void }) {
+  const pct = Math.round((value / max) * 100);
+  return (
+    <label className="slider" title={`${label} ${pct}`}>
+      <span className="slider-label">{label}</span>
+      <input
+        type="range"
+        min={0}
+        max={max}
+        step={step}
+        value={value}
+        aria-label={label}
+        style={{ '--pct': `${pct}%` } as React.CSSProperties}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+    </label>
+  );
+}
+
+export function Sing({ active, onHome }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YTPlayer | null>(null);
   const queue = useQueue();
-  // App 保证进入演唱页时一定有正在唱的歌
+  // App 保证挂载演唱页时一定有正在唱的歌
   const current = queue.current!;
-  const [metaError, setMetaError] = useState<{ key: string; message: string | null } | null>(null);
-  const [playerError, setPlayerError] = useState<{ videoId: string; message: string } | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [state, setState] = useState<number | null>(null);
   const [time, setTime] = useState({ current: 0, duration: 0 });
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showQueue, setShowQueue] = useState(true);
+  const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useState<MixerSettings>(() => loadSettings());
+  const mic = useMic(settings, setSettings);
   const accVolumeRef = useRef(settings.accompanimentVolume);
   const lastLocalVolumeChange = useRef(0);
 
   /** 播放器里实际加载的是哪一项（key 区分同一首歌点了两次） */
-  const loadedRef = useRef<{ key: string; start: number }>({ key: current.key, start: initialStart });
+  const loadedRef = useRef<{ key: string; start: number }>({ key: current.key, start: current.start ?? 0 });
   const endedKeyRef = useRef<string | null>(null);
-  const skipTimerRef = useRef<number | undefined>(undefined);
-  const initialRef = useRef({ videoId: current.videoId, start: initialStart });
+  const initialRef = useRef({ videoId: current.videoId, start: current.start ?? 0 });
+  const noticeSeq = useRef(0);
 
   const hasNext = queue.upcoming.length > 0;
 
   useEffect(() => saveSettings(settings), [settings]);
 
-  // 一般提示几秒后自动消失；“已点空了”在重新点了歌之后消失
+  const notify = useCallback((n: (NoticeInput & { forKey?: string }) | null) => {
+    setNotice(n ? { ...n, id: ++noticeSeq.current } : null);
+  }, []);
+
+  // 提示几秒后自动消失；“已点空了”在重新点了歌之后消失
   useEffect(() => {
-    if (!info) return;
-    if (info === EMPTY_MSG) {
-      if (hasNext) setInfo(null);
+    if (!notice) return;
+    if (notice.text === EMPTY_MSG) {
+      if (hasNext) setNotice(null);
       return;
     }
-    const id = window.setTimeout(() => setInfo(null), 6000);
+    if (notice.sticky) return;
+    const id = window.setTimeout(() => setNotice(null), notice.kind === 'error' ? ERROR_NOTICE_MS : NOTICE_MS);
     return () => window.clearTimeout(id);
-  }, [info, hasNext]);
-  useEffect(() => () => window.clearTimeout(skipTimerRef.current), []);
+  }, [notice, hasNext]);
+
+  useEffect(() => {
+    if (mic.error) notify({ kind: 'error', text: mic.error });
+  }, [mic.error, notify]);
 
   const onAccompanimentVolume = useCallback((v: number) => {
     accVolumeRef.current = v;
@@ -66,18 +133,15 @@ export function Sing({ initialStart, onHome }: Props) {
     playerRef.current?.setVolume(v);
   }, []);
 
-  // 直接打开演唱页链接时补充获取标题
+  // 直接打开演唱页链接时补充获取标题（失败就不显示标题，不打扰用户）
   const needMeta = !current.title;
   useEffect(() => {
     if (!needMeta) return;
-    const { key, videoId } = current;
+    const { videoId } = current;
     const ac = new AbortController();
     fetchVideoMeta(videoId, undefined, ac.signal)
       .then((m) => !ac.signal.aborted && queueStore.updateCurrentMeta(videoId, m))
-      .catch((err) => {
-        if (ac.signal.aborted) return;
-        setMetaError({ key, message: err instanceof OEmbedError ? err.message : null });
-      });
+      .catch((err) => !ac.signal.aborted && console.warn('[ktv] oEmbed 查询失败', videoId, err));
     return () => ac.abort();
   }, [current.key, needMeta]);
 
@@ -86,12 +150,11 @@ export function Sing({ initialStart, onHome }: Props) {
     const p = playerRef.current;
     const cur = queueStore.get().current;
     if (!p || !cur || loadedRef.current.key === cur.key) return;
-    loadedRef.current = { key: cur.key, start: 0 };
+    const start = cur.start ?? 0;
+    loadedRef.current = { key: cur.key, start };
     endedKeyRef.current = null;
-    window.clearTimeout(skipTimerRef.current);
-    setPlayerError(null);
-    setTime({ current: 0, duration: 0 });
-    p.loadVideoById({ videoId: cur.videoId, startSeconds: 0 });
+    setTime({ current: start, duration: 0 });
+    p.loadVideoById({ videoId: cur.videoId, startSeconds: start });
   }, []);
 
   useEffect(() => {
@@ -101,8 +164,8 @@ export function Sing({ initialStart, onHome }: Props) {
   /** 切到下一首；已点为空时停在当前画面并提示 */
   const goNext = useCallback(() => {
     const next = queueStore.advance();
-    setInfo(next ? null : EMPTY_MSG);
-  }, []);
+    notify(next ? null : { kind: 'info', text: EMPTY_MSG, sticky: true });
+  }, [notify]);
 
   const onEnded = useCallback(() => {
     const key = loadedRef.current.key;
@@ -111,36 +174,30 @@ export function Sing({ initialStart, onHome }: Props) {
     goNext();
   }, [goNext]);
 
-  const onPlayerError = useCallback((code: number) => {
-    const cur = queueStore.get().current;
-    const failedKey = loadedRef.current.key;
-    if (!cur || cur.key !== failedKey) return;
-    let msg = playerErrorMessage(code);
-    if ((code === 150 || code === 101) && isIpHost(location.hostname)) {
-      msg += `（提示：当前用 IP 地址 ${location.hostname} 打开，部分视频只允许从域名嵌入，试试用 http://localhost:${location.port} 打开）`;
-    }
-    const name = cur.title ? `《${cur.title}》` : '这首歌';
-    window.clearTimeout(skipTimerRef.current);
-    if (!peekNext(queueStore.get())) {
-      queueStore.skipFailed(failedKey); // 标记为唱完，停在当前画面
-      setPlayerError({ videoId: cur.videoId, message: `${name}无法播放：${msg}` });
-      setInfo(EMPTY_MSG);
-      return;
-    }
-    setPlayerError({ videoId: cur.videoId, message: `${name}无法播放：${msg} 马上自动跳到下一首…` });
-    skipTimerRef.current = window.setTimeout(() => {
-      const r = queueStore.skipFailed(failedKey);
-      if (r.skipped) {
-        setInfo(`已跳过${name}（错误码 ${code}）`);
-        if (!r.next) setInfo(EMPTY_MSG);
-      }
-    }, SKIP_DELAY_MS);
-  }, []);
+  const onPlayerError = useCallback(
+    (code: number) => {
+      const cur = queueStore.get().current;
+      const failedKey = loadedRef.current.key;
+      // 错误码等技术信息只写 console
+      console.warn('[ktv] YouTube 播放器错误码', code, cur?.videoId, isIpHost(location.hostname) ? '（当前用 IP 打开，部分视频只允许从 localhost 嵌入）' : '');
+      if (!cur || cur.key !== failedKey) return;
+      const base = playerErrorMessage(code);
+      const href = canonicalWatchUrl(cur.videoId);
+      const hadNext = !!peekNext(queueStore.get());
+      queueStore.skipFailed(failedKey);
+      notify(
+        hadNext
+          ? { kind: 'error', text: `${base}，已为你跳到下一首`, href }
+          : { kind: 'error', text: `${base}，换一首试试吧`, href, sticky: true, forKey: failedKey },
+      );
+    },
+    [notify],
+  );
 
   const handlersRef = useRef({ onEnded, onPlayerError, syncPlayer });
   handlersRef.current = { onEnded, onPlayerError, syncPlayer };
 
-  // 创建官方 IFrame 播放器（整个演唱页只建一次；切歌用 loadVideoById）
+  // 创建官方 IFrame 播放器（整个页面生命周期只建一次；切歌用 loadVideoById，回首页只是隐藏暂停）
   useEffect(() => {
     let cancelled = false;
     let player: YTPlayer | null = null;
@@ -175,17 +232,18 @@ export function Sing({ initialStart, onHome }: Props) {
             },
             onStateChange: (e) => {
               setState(e.data);
-              if (e.data === PlayerState.PLAYING) {
-                setPlayerError(null);
-                queueStore.markPlaying();
-              }
+              if (e.data === PlayerState.PLAYING) queueStore.markPlaying();
               if (e.data === PlayerState.ENDED) handlersRef.current.onEnded();
             },
             onError: (e) => handlersRef.current.onPlayerError(e.data),
           },
         });
       })
-      .catch((err: Error) => !cancelled && setPlayerError({ videoId, message: err.message }));
+      .catch((err: Error) => {
+        if (cancelled) return;
+        console.warn('[ktv] IFrame API 加载失败', err);
+        notify({ kind: 'error', text: '视频加载不出来，请检查网络后刷新页面', sticky: true });
+      });
     return () => {
       cancelled = true;
       playerRef.current = null;
@@ -197,9 +255,9 @@ export function Sing({ initialStart, onHome }: Props) {
       host.remove();
       mountRef.current?.replaceChildren();
     };
-  }, []);
+  }, [notify]);
 
-  // 播放状态读数（放在播放器下方，不遮挡视频）
+  // 播放进度读数（显示在控制条里，不遮挡视频）
   useEffect(() => {
     const id = window.setInterval(() => {
       const p = playerRef.current;
@@ -215,6 +273,23 @@ export function Sing({ initialStart, onHome }: Props) {
     }, 500);
     return () => window.clearInterval(id);
   }, []);
+
+  // 回首页（隐藏）→ 暂停；从首页“继续”（重新显示）→ 同一首直接接着播，不 seek、不重新加载
+  const wasActiveRef = useRef(active);
+  useEffect(() => {
+    const action = visibilityAction(wasActiveRef.current, active, loadedRef.current.key, queueStore.get().current?.key ?? null);
+    wasActiveRef.current = active;
+    const p = playerRef.current;
+    if (!action || !p) return;
+    if (action === 'pause') {
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+      p.pauseVideo();
+      if (import.meta.env.DEV) console.info('[ktv] 回首页，暂停在', p.getCurrentTime());
+    } else {
+      if (import.meta.env.DEV) console.info('[ktv] 继续，从', p.getCurrentTime(), '接着播');
+      p.playVideo();
+    }
+  }, [active]);
 
   useEffect(() => {
     const onFs = () => setIsFullscreen(document.fullscreenElement === rootRef.current);
@@ -240,80 +315,101 @@ export function Sing({ initialStart, onHome }: Props) {
 
   const skip = useCallback(() => {
     if (!peekNext(queueStore.get())) {
-      setInfo(EMPTY_MSG);
+      notify({ kind: 'info', text: EMPTY_MSG, sticky: true });
       return;
     }
     goNext();
-  }, [goNext]);
+  }, [goNext, notify]);
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void rootRef.current?.requestFullscreen?.().catch(() => undefined);
   }, []);
 
-  const goHome = useCallback(() => {
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-    onHome();
-  }, [onHome]);
+  const toggleQueue = useCallback(() => {
+    if (showSettings) {
+      setShowSettings(false);
+      setShowQueue(true);
+    } else setShowQueue((v) => !v);
+  }, [showSettings]);
 
-  const shownMetaError = metaError?.key === current.key ? metaError.message : null;
-  const shownPlayerError = playerError?.videoId === current.videoId ? playerError.message : null;
+  const shownNotice = notice && (!notice.forKey || notice.forKey === current.key) ? notice : null;
+  const tip = mic.tip && !shownNotice ? '建议戴耳机唱' : null;
+  const busyTip = mic.busy && !shownNotice ? '请在浏览器提示里允许使用麦克风' : null;
+  const queueOpen = showQueue && !showSettings;
 
   return (
-    <div className={`sing${isFullscreen ? ' is-fullscreen' : ''}`} ref={rootRef}>
+    <div className={`sing${isFullscreen ? ' is-fullscreen' : ''}`} ref={rootRef} hidden={!active}>
       <div className="stage">
         <div className="player-area">
           <div className="player" ref={mountRef} />
         </div>
-        {showQueue && <QueueList queue={queue} />}
+        <div className={`side${queueOpen || showSettings ? ' is-open' : ''}`}>
+          <QueueList queue={queue} open={queueOpen} onClose={() => setShowQueue(false)} />
+          <SettingsDrawer open={showSettings} onClose={() => setShowSettings(false)} mic={mic} settings={settings} />
+        </div>
       </div>
 
-      <div className="controls">
-        <div className="controls-row">
-          <button className="btn" onClick={togglePlay} disabled={!playerRef.current && state === null}>
-            {playing ? '暂停' : '继续'}
-          </button>
-          <button className="btn" onClick={restart}>
-            重唱
-          </button>
-          <button className="btn" onClick={skip} title={hasNext ? '立刻唱下一首' : EMPTY_MSG}>
-            切歌
-          </button>
-          <button className="btn" onClick={toggleFullscreen}>
-            {isFullscreen ? '退出全屏' : '全屏'}
-          </button>
-          <button className="btn" onClick={() => setShowQueue((v) => !v)} aria-pressed={showQueue}>
-            {showQueue ? '收起已点' : `已点 (${queue.upcoming.length})`}
-          </button>
-          <button className="btn" onClick={goHome}>
-            返回首页
-          </button>
-          <div className="now-playing" title={current.title}>
-            <span className="now-title">{current.title || (metaError?.key === current.key ? '（无法获取标题）' : '加载中…')}</span>
-            {current.author && <span className="now-author"> · {current.author}</span>}
-          </div>
-          <div className="status" data-testid="player-status" data-state={state ?? ''}>
-            {playerStateLabel(state)} {formatTime(time.current)} / {formatTime(time.duration)}
-          </div>
+      <div className="bar">
+        <div className="bar-group">
+          <IconButton icon={playing ? 'pause' : 'play'} label={playing ? '暂停' : '播放'} onClick={togglePlay} className="icon-btn-lg" />
+          <IconButton icon="restart" label="重唱" onClick={restart} />
+          <IconButton icon="skip" label={hasNext ? '切歌' : '切歌（已点列表空了）'} onClick={skip} />
         </div>
 
-        <QueueAdder onAdded={(msg) => setInfo(msg)} />
+        <div className="bar-now">
+          {shownNotice || tip || busyTip ? (
+            <div
+              className={`toast${shownNotice?.kind === 'error' ? ' toast-error' : ''}`}
+              role={shownNotice?.kind === 'error' ? 'alert' : 'status'}
+              key={shownNotice?.id ?? tip ?? busyTip}
+            >
+              <span className="toast-text">{shownNotice?.text ?? tip ?? busyTip}</span>
+              {shownNotice?.href && (
+                <a href={shownNotice.href} target="_blank" rel="noopener noreferrer">
+                  在 YouTube 打开
+                </a>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="now-title" title={current.title}>
+                {displayTitle(current.title) || '\u00a0'}
+              </div>
+              <div className="now-sub" data-testid="player-status" data-state={state ?? ''}>
+                <span className="now-time">
+                  {formatTime(time.current)} / {formatTime(time.duration)}
+                </span>
+              </div>
+            </>
+          )}
+        </div>
 
-        {(shownPlayerError || shownMetaError) && (
-          <div className="notice notice-error">
-            {shownPlayerError ?? shownMetaError}{' '}
-            <a href={canonicalWatchUrl(current.videoId)} target="_blank" rel="noopener noreferrer">
-              在 YouTube 打开
-            </a>
-          </div>
-        )}
-        {info && (
-          <div className="notice" role="status">
-            {info}
-          </div>
-        )}
+        <QueueAdder onNotice={notify} />
 
-        <MicPanel settings={settings} setSettings={setSettings} onAccompanimentVolume={onAccompanimentVolume} />
+        <div className="bar-group bar-mix">
+          <IconButton
+            icon={mic.on ? 'mic' : 'micOff'}
+            label={mic.busy ? '正在打开麦克风（点此取消）' : mic.on ? '关麦克风' : '开麦克风'}
+            onClick={mic.toggle}
+            pressed={mic.on}
+            disabled={!mic.supported}
+            className={`mic-btn${mic.on ? ' is-on' : ''}${mic.busy ? ' is-busy' : ''}`}
+          />
+          <Slider label="伴奏" value={settings.accompanimentVolume} max={100} step={1} onChange={onAccompanimentVolume} />
+          <Slider label="人声" value={settings.micVolume} max={1} step={0.01} onChange={mic.setVolume} />
+          <Slider label="音效" value={settings.reverb} max={1} step={0.01} onChange={mic.setEffect} />
+        </div>
+
+        <div className="bar-group">
+          <IconButton icon={isFullscreen ? 'exitFullscreen' : 'fullscreen'} label={isFullscreen ? '退出全屏' : '全屏'} onClick={toggleFullscreen} />
+          <div className="badge-wrap">
+            <IconButton icon="queue" label={queueOpen ? '收起已点' : '展开已点'} onClick={toggleQueue} pressed={queueOpen} />
+            {!queueOpen && queue.upcoming.length > 0 && <span className="badge">{queue.upcoming.length}</span>}
+          </div>
+          <IconButton icon="settings" label="设置" onClick={() => setShowSettings((v) => !v)} pressed={showSettings} />
+          <IconButton icon="home" label="返回首页" onClick={onHome} />
+        </div>
       </div>
     </div>
   );

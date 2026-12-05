@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { isValidVideoId, parseTimeParam, type VideoMeta } from '../core/youtube';
+import { keepSingMounted } from '../core/session';
 import { Home } from './Home';
 import { Sing } from './Sing';
 import { queueStore, useQueue } from './queueStore';
@@ -23,7 +24,7 @@ function syncQueueWithRoute(r: Route) {
   if (r.page !== 'sing') return;
   if (queueStore.get().current?.videoId === r.videoId) return;
   // 标题等信息由演唱页再补查 oEmbed
-  queueStore.playNow({ videoId: r.videoId, title: '', author: '', thumbnailUrl: thumbFor(r.videoId) });
+  queueStore.playNow({ videoId: r.videoId, title: '', author: '', thumbnailUrl: thumbFor(r.videoId) }, r.start);
 }
 
 export function App() {
@@ -33,6 +34,9 @@ export function App() {
     return r;
   });
   const queue = useQueue();
+  const [singMounted, setSingMounted] = useState(false);
+  const mountSing = keepSingMounted(singMounted, route.page, !!queue.current);
+  if (mountSing !== singMounted) setSingMounted(mountSing);
 
   useEffect(() => {
     const onHash = () => {
@@ -53,13 +57,12 @@ export function App() {
   }, [route, currentId]);
 
   const startSinging = useCallback((videoId: string, start: number, meta: VideoMeta) => {
-    queueStore.playNow({ videoId, ...meta });
+    queueStore.playNow({ videoId, ...meta }, start);
     location.hash = `#/sing/${videoId}${start ? `?t=${start}` : ''}`;
   }, []);
 
   const continueSinging = useCallback(() => {
-    let cur = queueStore.get().current;
-    if (!cur) cur = queueStore.advance();
+    const cur = queueStore.continueSinging();
     if (cur) location.hash = `#/sing/${cur.videoId}`;
   }, []);
 
@@ -67,9 +70,12 @@ export function App() {
     location.hash = '#/';
   }, []);
 
-  if (route.page === 'sing' && queue.current) {
-    // 不用 key：切歌时演唱页（播放器、麦克风）保持不变，只调用 loadVideoById
-    return <Sing initialStart={route.start} onHome={goHome} />;
-  }
-  return <Home onStart={startSinging} onContinue={continueSinging} />;
+  const onSing = route.page === 'sing' && !!queue.current;
+  return (
+    <>
+      {/* 演唱页进入后一直挂载：回首页只隐藏并暂停，播放器和麦克风保持不变 */}
+      {mountSing && <Sing active={onSing} onHome={goHome} />}
+      {!onSing && <Home onStart={startSinging} onContinue={continueSinging} />}
+    </>
+  );
 }

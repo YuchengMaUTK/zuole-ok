@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { VideoMeta } from '../core/youtube';
-import { isSinging, totalCount } from '../core/queue';
+import { isSinging, upcomingCount } from '../core/queue';
+import { Icon } from './icons';
+import { displayTitle } from '../core/title';
 import { queueStore, useQueue } from './queueStore';
 import { useVideoLookup } from './useVideoLookup';
 
@@ -17,7 +19,8 @@ export function Home({ onStart, onContinue }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const queue = useQueue();
   const singing = isSinging(queue);
-  const count = totalCount(queue);
+  const count = upcomingCount(queue);
+  const showContinue = !!queue.current || count > 0;
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -27,7 +30,7 @@ export function Home({ onStart, onContinue }: Props) {
   function start(videoId: string, startSeconds: number, meta: VideoMeta) {
     if (isSinging(queueStore.get())) {
       queueStore.add({ videoId, ...meta });
-      setAdded(`已加入已点：${meta.title}`);
+      setAdded(`已点：${displayTitle(meta.title)}`);
       setText('');
       reset();
       inputRef.current?.focus();
@@ -64,7 +67,7 @@ export function Home({ onStart, onContinue }: Props) {
           inputMode="url"
           autoComplete="off"
           spellCheck={false}
-          placeholder={singing ? '粘贴 YouTube 链接，加入已点' : '粘贴 YouTube 链接，开唱'}
+          placeholder={singing ? '粘贴 YouTube 链接点歌' : '粘贴 YouTube 链接开唱'}
           aria-label="YouTube 链接"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -85,24 +88,35 @@ export function Home({ onStart, onContinue }: Props) {
         </div>
       </form>
 
-      {count > 0 && (
-        <button type="button" className="btn continue-entry" onClick={onContinue}>
-          {queue.current ? '继续' : '开唱'} / 已点 {count} 首
-          {queue.current?.title && <span className="continue-title">正在唱：{queue.current.title}</span>}
+      {showContinue && (
+        <button type="button" className="continue-entry" onClick={onContinue} data-testid="continue">
+          <span className="continue-icon">
+            <Icon name="play" size={20} />
+          </span>
+          <span className="continue-text">
+            <span className="continue-label">{queue.current ? '继续唱' : '开唱'}</span>
+            <span className="continue-sub">
+              {queue.current?.title && (
+                <span className="continue-title" title={queue.current.title}>
+                  {displayTitle(queue.current.title)}
+                </span>
+              )}
+              {count > 0 && <span className="continue-count">已点 {count} 首</span>}
+            </span>
+          </span>
         </button>
       )}
 
       <div className="home-result" aria-live="polite">
-        {added && <p className="notice">{added}</p>}
+        {added && <p className="notice" role="status">{added}</p>}
         {state.kind === 'error' && <p className="notice notice-error">{state.message}</p>}
         {ready && (
           <div className="card">
             <img className="card-thumb" src={ready.meta.thumbnailUrl} alt="" referrerPolicy="no-referrer" />
             <div className="card-body">
               <div className="card-title" title={ready.meta.title}>
-                {ready.meta.title}
+                {displayTitle(ready.meta.title)}
               </div>
-              {ready.meta.author && <div className="card-author">频道 · {ready.meta.author}</div>}
               <div className="card-actions">
                 <button
                   type="button"
@@ -111,14 +125,12 @@ export function Home({ onStart, onContinue }: Props) {
                 >
                   {singing ? '加入已点' : '开始演唱'}
                 </button>
-                <span className="hint">或按回车</span>
+                <kbd className="kbd">回车</kbd>
               </div>
             </div>
           </div>
         )}
       </div>
-
-      <footer className="home-footer">只通过 YouTube 官方嵌入播放器播放，不下载任何视频或音频</footer>
     </main>
   );
 }

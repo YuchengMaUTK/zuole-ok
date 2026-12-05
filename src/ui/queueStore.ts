@@ -4,6 +4,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import * as Q from '../core/queue';
+import { continueTarget } from '../core/session';
 import type { VideoMeta } from '../core/youtube';
 
 let state: Q.QueueState = Q.loadQueue();
@@ -31,7 +32,13 @@ export const queueStore = {
     set(Q.enqueue(state, song));
     return { playedNow: false };
   },
-  playNow: (song: Q.QueueSong) => set(Q.playNow(state, song)),
+  playNow: (song: Q.QueueSong, start = 0) => set(Q.playNow(state, song, start)),
+  /** 首页“继续”：回到正在唱的这首（不换歌），唱完了才开始下一首 */
+  continueSinging() {
+    const r = continueTarget(state);
+    set(r.state);
+    return r.target;
+  },
   remove: (key: string) => set(Q.remove(state, key)),
   moveToTop: (key: string) => set(Q.moveToTop(state, key)),
   moveBy: (key: string, delta: number) => set(Q.moveBy(state, key, delta)),

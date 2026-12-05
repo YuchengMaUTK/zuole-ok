@@ -1,10 +1,19 @@
-import { useRef, useState, type FormEvent } from 'react';
-import type { QueueState } from '../core/queue';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { upcomingCount, type QueueState } from '../core/queue';
+import { displayTitle } from '../core/title';
+import { Icon } from './icons';
 import { queueStore } from './queueStore';
 import { useVideoLookup } from './useVideoLookup';
 
+export interface NoticeInput {
+  kind: 'info' | 'error';
+  text: string;
+  href?: string;
+  sticky?: boolean;
+}
+
 /** 演唱页的点歌输入框：粘贴即识别，回车加入已点。不影响正在播放的歌。 */
-export function QueueAdder({ onAdded }: { onAdded: (msg: string) => void }) {
+export function QueueAdder({ onNotice }: { onNotice: (n: NoticeInput | null) => void }) {
   const [text, setText] = useState('');
   const { state, recognize, reset } = useVideoLookup();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -12,84 +21,88 @@ export function QueueAdder({ onAdded }: { onAdded: (msg: string) => void }) {
 
   function add(videoId: string, meta: { title: string; author: string; thumbnailUrl: string }) {
     const { playedNow } = queueStore.add({ videoId, ...meta });
-    onAdded(playedNow ? `开始播放：${meta.title}` : `已加入已点：${meta.title}`);
+    onNotice({ kind: 'info', text: playedNow ? `开始唱：${displayTitle(meta.title)}` : `已点：${displayTitle(meta.title)}` });
     setText('');
     reset();
-    inputRef.current?.focus();
   }
 
-  async function onSubmit(e: FormEvent) {
+  async function run(value: string, addWhenReady: boolean) {
+    if (!value.trim()) return;
+    onNotice({ kind: 'info', text: '正在识别…', sticky: true });
+    const r = await recognize(value);
+    if (!r) return;
+    // 回车 = 识别完直接加入（输入框内容没被改过的话）
+    if (addWhenReady && inputRef.current?.value.trim() === value.trim()) add(r.parsed.videoId, r.meta);
+    else onNotice({ kind: 'info', text: `${displayTitle(r.meta.title)}，按回车点歌`, sticky: true });
+  }
+
+  function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (ready) return add(ready.parsed.videoId, ready.meta);
     if (state.kind === 'loading' && state.input === text.trim()) return;
-    const value = text;
-    const r = await recognize(value);
-    // 回车 = 识别完直接加入（输入框内容没被改过的话）
-    if (r && inputRef.current?.value.trim() === value.trim()) add(r.parsed.videoId, r.meta);
+    void run(text, true);
   }
 
+  // 识别失败的提示交给演唱页的提示条显示
+  const errorMessage = state.kind === 'error' ? state.message : null;
+  useEffect(() => {
+    if (errorMessage) onNotice({ kind: 'error', text: errorMessage });
+  }, [errorMessage, onNotice]);
+
   return (
-    <div className="queue-adder">
-      <form className="controls-row" onSubmit={onSubmit}>
-        <input
-          ref={inputRef}
-          className="adder-input"
-          type="text"
-          inputMode="url"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="粘贴 YouTube 链接，回车加入已点"
-          aria-label="点歌：YouTube 链接"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onPaste={(e) => {
-            const pasted = e.clipboardData.getData('text');
-            if (pasted && !text) {
-              e.preventDefault();
-              setText(pasted.trim());
-              void recognize(pasted);
-            }
-          }}
-        />
-        <button type="submit" className="btn btn-primary" disabled={state.kind === 'loading'}>
-          {state.kind === 'loading' ? '识别中…' : '加入已点'}
-        </button>
-        {ready && (
-          <div className="adder-preview" title={ready.meta.title}>
-            <img src={ready.meta.thumbnailUrl} alt="" referrerPolicy="no-referrer" />
-            <span className="adder-title">{ready.meta.title}</span>
-            {ready.meta.author && <span className="now-author"> · {ready.meta.author}</span>}
-            <span className="hint">按回车加入</span>
-          </div>
-        )}
-      </form>
-      {state.kind === 'error' && <div className="notice notice-error">{state.message}</div>}
-    </div>
+    <form className="adder" onSubmit={onSubmit} role="search">
+      <Icon name="link" size={16} className="adder-icon" />
+      <input
+        ref={inputRef}
+        className="adder-input"
+        type="text"
+        inputMode="url"
+        autoComplete="off"
+        spellCheck={false}
+        placeholder="粘贴链接点歌"
+        aria-label="点歌：粘贴 YouTube 链接后按回车"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => !text && state.kind !== 'loading' && reset()}
+        onPaste={(e) => {
+          const pasted = e.clipboardData.getData('text');
+          if (pasted && !text) {
+            e.preventDefault();
+            setText(pasted.trim());
+            void run(pasted, false);
+          }
+        }}
+      />
+    </form>
   );
 }
 
 /** 已点列表：正在唱、下一首，以及删除 / 置顶 / 上下移动 / 拖动排序 */
-export function QueueList({ queue }: { queue: QueueState }) {
+export function QueueList({ queue, open, onClose }: { queue: QueueState; open: boolean; onClose: () => void }) {
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
   const { current, upcoming } = queue;
-  const next = upcoming[0];
 
   return (
-    <aside className="queue" aria-label="已点列表">
-      <div className="queue-head">
-        <div className="queue-now">
-          <span className="queue-label">正在唱</span>
-          <span className="queue-now-title">{current?.title || '—'}</span>
-        </div>
-        <div className="queue-now">
-          <span className="queue-label">下一首</span>
-          <span className="queue-now-title">{next ? next.title || next.videoId : '（无）'}</span>
-        </div>
+    <aside className={`queue${open ? ' is-open' : ''}`} aria-label="已点列表" aria-hidden={!open} inert={!open}>
+      <div className="side-head">
+        <h2>
+          已点 <span className="count" data-testid="queue-count">{upcomingCount(queue)}</span> 首
+        </h2>
+        <button className="icon-btn icon-btn-sm" onClick={onClose} title="收起已点" aria-label="收起已点">
+          <Icon name="close" size={18} />
+        </button>
       </div>
-      <div className="queue-title">已点 {upcoming.length} 首</div>
+      {current && (
+        <div className="queue-now">
+          <span className="queue-tag">正在唱</span>
+          <span className="queue-now-title" title={current.title}>
+            {displayTitle(current.title) || '加载中…'}
+          </span>
+        </div>
+      )}
       {upcoming.length === 0 ? (
-        <p className="queue-empty">已点列表空了，粘贴链接继续点歌</p>
+        <p className="queue-empty">还没有点歌，在下方粘贴链接点歌</p>
       ) : (
         <ol className="queue-list">
           {upcoming.map((item, i) => (
@@ -118,32 +131,34 @@ export function QueueList({ queue }: { queue: QueueState }) {
                 setDragOver(null);
               }}
             >
-              <span className="queue-index">{i + 1}</span>
-              <img className="queue-thumb" src={item.thumbnailUrl} alt="" referrerPolicy="no-referrer" draggable={false} />
+              <div className="queue-thumb-wrap">
+                <img className="queue-thumb" src={item.thumbnailUrl} alt="" referrerPolicy="no-referrer" draggable={false} />
+                <span className="queue-index">{i === 0 ? '下一首' : i + 1}</span>
+              </div>
               <div className="queue-info">
                 <div className="queue-item-title" title={item.title}>
-                  {item.title || item.videoId}
+                  {displayTitle(item.title) || item.videoId}
                 </div>
-                {item.author && <div className="queue-item-author">{item.author}</div>}
-                <div className="queue-actions">
-                  <button className="btn btn-small" onClick={() => queueStore.moveToTop(item.key)} disabled={i === 0} title="下一首唱">
-                    置顶
-                  </button>
-                  <button className="btn btn-small" onClick={() => queueStore.moveBy(item.key, -1)} disabled={i === 0} aria-label="上移">
-                    ↑
-                  </button>
-                  <button
-                    className="btn btn-small"
-                    onClick={() => queueStore.moveBy(item.key, 1)}
-                    disabled={i === upcoming.length - 1}
-                    aria-label="下移"
-                  >
-                    ↓
-                  </button>
-                  <button className="btn btn-small" onClick={() => queueStore.remove(item.key)}>
-                    删除
-                  </button>
-                </div>
+              </div>
+              <div className="queue-actions">
+                <button className="icon-btn icon-btn-xs" onClick={() => queueStore.moveToTop(item.key)} disabled={i === 0} title="置顶" aria-label="置顶">
+                  <Icon name="top" size={16} />
+                </button>
+                <button className="icon-btn icon-btn-xs" onClick={() => queueStore.moveBy(item.key, -1)} disabled={i === 0} title="上移" aria-label="上移">
+                  <Icon name="up" size={16} />
+                </button>
+                <button
+                  className="icon-btn icon-btn-xs"
+                  onClick={() => queueStore.moveBy(item.key, 1)}
+                  disabled={i === upcoming.length - 1}
+                  title="下移"
+                  aria-label="下移"
+                >
+                  <Icon name="down" size={16} />
+                </button>
+                <button className="icon-btn icon-btn-xs icon-btn-danger" onClick={() => queueStore.remove(item.key)} title="删除" aria-label="删除">
+                  <Icon name="trash" size={16} />
+                </button>
               </div>
             </li>
           ))}
