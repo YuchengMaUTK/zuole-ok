@@ -1,0 +1,55 @@
+/**
+ * 已点列表的全局 store（首页和演唱页共用）。逻辑全在 core/queue.ts，这里只负责
+ * 同步保存状态、通知 React、写 localStorage。操作是同步的，调用后立刻能读到新状态。
+ */
+import { useSyncExternalStore } from 'react';
+import * as Q from '../core/queue';
+import type { VideoMeta } from '../core/youtube';
+
+let state: Q.QueueState = Q.loadQueue();
+const listeners = new Set<() => void>();
+
+function set(next: Q.QueueState) {
+  if (next === state) return;
+  state = next;
+  Q.saveQueue(state);
+  listeners.forEach((l) => l());
+}
+
+export const queueStore = {
+  get: () => state,
+  subscribe(l: () => void) {
+    listeners.add(l);
+    return () => listeners.delete(l);
+  },
+  /** 加进已点。当前没有歌、或者已经唱完停在画面上时，直接开唱这首。 */
+  add(song: Q.QueueSong): { playedNow: boolean } {
+    if (!state.current || state.finished) {
+      set(Q.playNow(state, song));
+      return { playedNow: true };
+    }
+    set(Q.enqueue(state, song));
+    return { playedNow: false };
+  },
+  playNow: (song: Q.QueueSong) => set(Q.playNow(state, song)),
+  remove: (key: string) => set(Q.remove(state, key)),
+  moveToTop: (key: string) => set(Q.moveToTop(state, key)),
+  moveBy: (key: string, delta: number) => set(Q.moveBy(state, key, delta)),
+  moveTo: (from: number, to: number) => set(Q.moveTo(state, from, to)),
+  advance() {
+    const r = Q.advance(state);
+    set(r.state);
+    return r.next;
+  },
+  skipFailed(failedKey: string) {
+    const r = Q.skipFailed(state, failedKey);
+    set(r.state);
+    return r;
+  },
+  markPlaying: () => set(Q.markPlaying(state)),
+  updateCurrentMeta: (videoId: string, meta: VideoMeta) => set(Q.updateCurrentMeta(state, videoId, meta)),
+};
+
+export function useQueue(): Q.QueueState {
+  return useSyncExternalStore(queueStore.subscribe, queueStore.get);
+}

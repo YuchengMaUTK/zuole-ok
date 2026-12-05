@@ -28,6 +28,8 @@ export function MicPanel({ settings, setSettings, onAccompanimentVolume }: Props
 
   if (!mixerRef.current && supported) {
     mixerRef.current = createBrowserMixer({ micVolume: settings.micVolume, reverb: settings.reverb });
+    // 仅开发模式：方便在控制台检查 __ktvMixer.activeTrack（切歌后应仍是同一个 live track）
+    if (import.meta.env.DEV) (window as unknown as { __ktvMixer?: MicMixer }).__ktvMixer = mixerRef.current;
   }
 
   const refreshDevices = useCallback(async () => {

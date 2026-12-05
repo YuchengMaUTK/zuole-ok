@@ -4,6 +4,9 @@ export interface YTPlayer {
   playVideo(): void;
   pauseVideo(): void;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
+  /** 在同一个播放器里换视频（不重建 iframe） */
+  loadVideoById(opts: { videoId: string; startSeconds?: number }): void;
+  getVideoData?(): { video_id?: string; title?: string };
   getPlayerState(): number;
   getCurrentTime(): number;
   getDuration(): number;

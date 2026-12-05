@@ -1,66 +1,50 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { fetchVideoMeta, OEmbedError, parseYouTubeUrl, type ParsedVideo, type VideoMeta } from '../core/youtube';
-
-type State =
-  | { kind: 'idle' }
-  | { kind: 'loading'; input: string }
-  | { kind: 'error'; message: string }
-  | { kind: 'ready'; input: string; parsed: ParsedVideo; meta: VideoMeta };
+import type { VideoMeta } from '../core/youtube';
+import { isSinging, totalCount } from '../core/queue';
+import { queueStore, useQueue } from './queueStore';
+import { useVideoLookup } from './useVideoLookup';
 
 interface Props {
   onStart: (videoId: string, start: number, meta: VideoMeta) => void;
+  /** 回到正在唱 / 开始唱已点里的歌 */
+  onContinue: () => void;
 }
 
-export function Home({ onStart }: Props) {
+export function Home({ onStart, onContinue }: Props) {
   const [text, setText] = useState('');
-  const [state, setState] = useState<State>({ kind: 'idle' });
+  const { state, recognize, reset } = useVideoLookup();
+  const [added, setAdded] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const abortRef = useRef<AbortController | null>(null);
+  const queue = useQueue();
+  const singing = isSinging(queue);
+  const count = totalCount(queue);
 
   useEffect(() => {
     inputRef.current?.focus();
-    return () => abortRef.current?.abort();
   }, []);
 
-  async function recognize(value: string) {
-    const trimmed = value.trim();
-    if (!trimmed) {
-      setState({ kind: 'error', message: '请先粘贴一个 YouTube 链接。' });
+  /** 已经在唱 → 加进已点；没在唱 → 直接开唱 */
+  function start(videoId: string, startSeconds: number, meta: VideoMeta) {
+    if (isSinging(queueStore.get())) {
+      queueStore.add({ videoId, ...meta });
+      setAdded(`已加入已点：${meta.title}`);
+      setText('');
+      reset();
+      inputRef.current?.focus();
       return;
     }
-    const parsed = parseYouTubeUrl(trimmed);
-    if (!parsed) {
-      setState({
-        kind: 'error',
-        message: '没认出这是 YouTube 视频链接。支持 youtube.com/watch?v=…、youtu.be/…、/shorts/…、/embed/… 等格式。',
-      });
-      return;
-    }
-    abortRef.current?.abort();
-    const ac = new AbortController();
-    abortRef.current = ac;
-    setState({ kind: 'loading', input: trimmed });
-    try {
-      const meta = await fetchVideoMeta(parsed.videoId, undefined, ac.signal);
-      if (ac.signal.aborted) return;
-      setState({ kind: 'ready', input: trimmed, parsed, meta });
-    } catch (err) {
-      if (ac.signal.aborted) return;
-      setState({
-        kind: 'error',
-        message: err instanceof OEmbedError ? err.message : '获取视频信息失败，请稍后重试。',
-      });
-    }
+    onStart(videoId, startSeconds, meta);
   }
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     // 已识别且输入没变 → 回车/按钮直接开唱
     if (state.kind === 'ready' && state.input === text.trim()) {
-      onStart(state.parsed.videoId, state.parsed.startSeconds, state.meta);
+      start(state.parsed.videoId, state.parsed.startSeconds, state.meta);
       return;
     }
     if (state.kind === 'loading' && state.input === text.trim()) return;
+    setAdded(null);
     void recognize(text);
   }
 
@@ -80,7 +64,7 @@ export function Home({ onStart }: Props) {
           inputMode="url"
           autoComplete="off"
           spellCheck={false}
-          placeholder="粘贴 YouTube 链接，开唱"
+          placeholder={singing ? '粘贴 YouTube 链接，加入已点' : '粘贴 YouTube 链接，开唱'}
           aria-label="YouTube 链接"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -89,18 +73,27 @@ export function Home({ onStart }: Props) {
             if (pasted && !text) {
               e.preventDefault();
               setText(pasted.trim());
+              setAdded(null);
               void recognize(pasted);
             }
           }}
         />
         <div className="search-actions">
           <button type="submit" className="btn btn-primary" disabled={state.kind === 'loading'}>
-            {state.kind === 'loading' ? '识别中…' : ready ? '开始演唱' : '开唱'}
+            {state.kind === 'loading' ? '识别中…' : ready ? (singing ? '加入已点' : '开始演唱') : singing ? '点歌' : '开唱'}
           </button>
         </div>
       </form>
 
+      {count > 0 && (
+        <button type="button" className="btn continue-entry" onClick={onContinue}>
+          {queue.current ? '继续' : '开唱'} / 已点 {count} 首
+          {queue.current?.title && <span className="continue-title">正在唱：{queue.current.title}</span>}
+        </button>
+      )}
+
       <div className="home-result" aria-live="polite">
+        {added && <p className="notice">{added}</p>}
         {state.kind === 'error' && <p className="notice notice-error">{state.message}</p>}
         {ready && (
           <div className="card">
@@ -114,9 +107,9 @@ export function Home({ onStart }: Props) {
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => onStart(ready.parsed.videoId, ready.parsed.startSeconds, ready.meta)}
+                  onClick={() => start(ready.parsed.videoId, ready.parsed.startSeconds, ready.meta)}
                 >
-                  开始演唱
+                  {singing ? '加入已点' : '开始演唱'}
                 </button>
                 <span className="hint">或按回车</span>
               </div>
