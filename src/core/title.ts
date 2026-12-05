@@ -63,6 +63,12 @@ const TAG_WORDS = [
   'HD',
   'HQ',
   '4K',
+  '(?<![A-Za-z])(?:ft|feat|featuring)(?![A-Za-z])',
+  'Soundtrack',
+  '(?<![A-Za-z])OST(?![A-Za-z])',
+  '主[題题]曲',
+  '插曲',
+  '片[頭头尾]曲',
   '\\d{3,4}p',
 ];
 const TAG_IN_BRACKET = new RegExp(`(?:${TAG_WORDS.join('|')})`, 'i');
@@ -87,6 +93,13 @@ const BARE_TAGS = [
   'HD',
 ];
 const BARE_TAG_RE = new RegExp(`(?<![A-Za-z])(?:${BARE_TAGS.join('|')})(?![A-Za-z])`, 'gi');
+
+const DASH_STOP = `\\s[-–—－~～]\\s|[-–—－](?=\\p{Script=Han})|(?<=\\p{Script=Han})[-–—－]`;
+const FEAT_RE = new RegExp(
+  `\\s*(?<![A-Za-z])(?:ft\\.?|feat\\.?|featuring)\\s+(?:(?!${DASH_STOP})[^\\u0001()（）\\[\\]〈〉<>「」『』〔〕|｜《》])*`,
+  'giu',
+);
+const SOUNDTRACK_RE = /(?<![A-Za-z])(?:Soundtrack|OST)(?![A-Za-z])|主[題题]曲|插曲|片[頭头尾]曲/i;
 
 /** 各种括号：开 → 闭 */
 const BRACKETS: Array<[string, string]> = [
@@ -124,6 +137,13 @@ function stripTags(raw: string): string {
     s = s.replace(re, (whole, inner: string) => (TAG_IN_BRACKET.test(inner) || !inner.trim() ? MARK : whole));
   }
   s = s.replace(BARE_TAG_RE, MARK);
+  // 合作歌手（ft. / feat.）不显示：一直去掉到下一个括号、分隔号或“歌手 - 歌名”的连字符为止
+  s = s.replace(FEAT_RE, MARK);
+  // 去掉的标签后面跟着的电影原声说明，例如 “[Official Video] Furious 7 Soundtrack”
+  s = s
+    .split(MARK)
+    .filter((seg, i) => i === 0 || !SOUNDTRACK_RE.test(seg))
+    .join(MARK);
   // “|”后面通常是频道 / 推广，只保留第一段有内容的
   const parts = s.split(/\s*[|｜]\s*/).filter((p) => tidy(p));
   s = parts[0] ?? '';

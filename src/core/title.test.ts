@@ -16,7 +16,17 @@ describe('cleanTitle：只显示“歌名 · 歌手”', () => {
     ['〈粵語〉+ 消音版', '陳奕迅-富士山下〈粵語〉(消音版)', '富士山下', '陳奕迅'],
     ['HD / 字幕版 裸标签', '蔡依林 - 日不落 HD 字幕版', '日不落', '蔡依林'],
     ['〈國語〉中间分隔', '甜蜜蜜〈國語〉鄧麗君', '甜蜜蜜', '鄧麗君'],
-    ['ft. 保留在歌名里', 'Luis Fonsi - Despacito ft. Daddy Yankee', 'Despacito ft. Daddy Yankee', 'Luis Fonsi'],
+    ['ft. 合作歌手不显示', 'Luis Fonsi - Despacito ft. Daddy Yankee', 'Despacito', 'Luis Fonsi'],
+    [
+      'ft. + [Official Video] + 后缀原声说明',
+      'Wiz Khalifa - See You Again ft. Charlie Puth [Official Video] Furious 7 Soundtrack',
+      'See You Again',
+      'Wiz Khalifa',
+    ],
+    ['ft. 在歌手一侧', 'Wiz Khalifa ft. Charlie Puth - See You Again (Karaoke Version)', 'See You Again', 'Wiz Khalifa'],
+    ['(feat. …) 括号', 'Mark Ronson - Uptown Funk (feat. Bruno Mars) [Karaoke]', 'Uptown Funk', 'Mark Ronson'],
+    ['中文 ft. 不吃掉歌名', '周杰倫 ft. 蔡依林-說好的幸福呢 (伴奏版)', '說好的幸福呢', '周杰倫'],
+    ['(電影主題曲) 括号', '林俊傑 - 那些你很冒險的夢 (電影主題曲)', '那些你很冒險的夢', '林俊傑'],
   ];
   it.each(cases)('%s', (_desc, raw, song, artist) => {
     const r = cleanTitle(raw);
@@ -25,7 +35,8 @@ describe('cleanTitle：只显示“歌名 · 歌手”', () => {
     expect(r.display).toBe(artist ? `${song} · ${artist}` : song);
   });
 
-  it('两个指定例子的显示结果', () => {
+  it('指定例子的显示结果', () => {
+    expect(displayTitle('Wiz Khalifa - See You Again ft. Charlie Puth [Official Video] Furious 7 Soundtrack')).toBe('See You Again · Wiz Khalifa');
     expect(displayTitle('月亮惹的禍〈華語〉張宇〈卡拉伴奏版〉')).toBe('月亮惹的禍 · 張宇');
     expect(displayTitle('(伴奏版)張宇-雨一直下(DIY卡拉OK字幕)')).toBe('雨一直下 · 張宇');
   });
@@ -38,6 +49,8 @@ describe('cleanTitle：识别不了就显示清洗后的整串，不硬拆', () 
     ['连字符在英文单词里不拆', 'Jay-Z Empire State of Mind (Official Video)', 'Jay-Z Empire State of Mind'],
     ['没有任何标签', '月亮惹的禍', '月亮惹的禍'],
     ['普通括号内容保留', '小幸運 (電影版)', '小幸運 (電影版)'],
+    ['没有歌手分隔时 ft. 和原声说明也去掉', 'See You Again ft. Charlie Puth Furious 7 Soundtrack', 'See You Again'],
+    ['单词里的 ft 不动', 'Loft Party Left Behind', 'Loft Party Left Behind'],
   ])('%s', (_desc, raw, display) => {
     const r = cleanTitle(raw);
     expect(r.artist).toBeNull();
