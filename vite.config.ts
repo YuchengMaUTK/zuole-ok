@@ -6,8 +6,8 @@ const HOST = '127.0.0.1';
 
 export default defineConfig({
   plugins: [react()],
-  server: { host: HOST, port: 5173, strictPort: true },
-  preview: { host: HOST, port: 4173, strictPort: true },
+  server: { host: HOST, port: 5288, strictPort: true },
+  preview: { host: HOST, port: 4288, strictPort: true },
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],

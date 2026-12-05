@@ -4,6 +4,8 @@ export interface MixerSettings {
   deviceId: string;
   micVolume: number; // 0..1
   reverb: number; // 0..1
+  /** YouTube 伴奏音量（IFrame Player setVolume，0..100） */
+  accompanimentVolume: number;
   headphoneTipShown: boolean;
 }
 
@@ -11,6 +13,7 @@ export const DEFAULT_SETTINGS: MixerSettings = {
   deviceId: '',
   micVolume: 0.35, // 默认监听音量偏低，降低啸叫风险
   reverb: 0.3,
+  accompanimentVolume: 80,
   headphoneTipShown: false,
 };
 
@@ -39,6 +42,10 @@ export function loadSettings(storage: StorageLike | null = defaultStorage()): Mi
       deviceId: typeof v.deviceId === 'string' ? v.deviceId : DEFAULT_SETTINGS.deviceId,
       micVolume: clamp01(v.micVolume, DEFAULT_SETTINGS.micVolume),
       reverb: clamp01(v.reverb, DEFAULT_SETTINGS.reverb),
+      accompanimentVolume:
+        typeof v.accompanimentVolume === 'number' && Number.isFinite(v.accompanimentVolume)
+          ? Math.round(Math.min(100, Math.max(0, v.accompanimentVolume)))
+          : DEFAULT_SETTINGS.accompanimentVolume,
       headphoneTipShown: v.headphoneTipShown === true,
     };
   } catch {

@@ -333,15 +333,23 @@ describe('设置持久化', () => {
   });
   it('保存后读取', () => {
     const st = memStorage();
-    saveSettings({ deviceId: 'x', micVolume: 0.8, reverb: 0.1, headphoneTipShown: true }, st);
-    expect(loadSettings(st)).toEqual({ deviceId: 'x', micVolume: 0.8, reverb: 0.1, headphoneTipShown: true });
+    const v = { deviceId: 'x', micVolume: 0.8, reverb: 0.1, accompanimentVolume: 55, headphoneTipShown: true };
+    saveSettings(v, st);
+    expect(loadSettings(st)).toEqual(v);
   });
   it('脏数据回退默认值并夹取范围', () => {
     const st = memStorage();
     st.setItem('ktv.mixer.v1', '{bad json');
     expect(loadSettings(st)).toEqual(DEFAULT_SETTINGS);
-    st.setItem('ktv.mixer.v1', JSON.stringify({ micVolume: 9, reverb: 'a', deviceId: 3 }));
-    expect(loadSettings(st)).toMatchObject({ micVolume: 1, reverb: DEFAULT_SETTINGS.reverb, deviceId: '' });
+    st.setItem('ktv.mixer.v1', JSON.stringify({ micVolume: 9, reverb: 'a', deviceId: 3, accompanimentVolume: 300 }));
+    expect(loadSettings(st)).toMatchObject({
+      micVolume: 1,
+      reverb: DEFAULT_SETTINGS.reverb,
+      deviceId: '',
+      accompanimentVolume: 100,
+    });
+    st.setItem('ktv.mixer.v1', JSON.stringify({ accompanimentVolume: 'loud' }));
+    expect(loadSettings(st).accompanimentVolume).toBe(DEFAULT_SETTINGS.accompanimentVolume);
   });
 });
 
@@ -356,5 +364,33 @@ describe('脉冲响应生成', () => {
       a.slice(from, to).reduce((s, x) => s + x * x, 0);
     expect(energy(l1, 0, 2000)).toBeGreaterThan(energy(l1, 6000, 8000) * 10);
     expect(Math.max(...Array.from(l1).map(Math.abs))).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('设备列表与错误提示', async () => {
+  const { listAudioInputs, defaultOutputLabel, micErrorMessage } = await import('./devices');
+  const md = {
+    enumerateDevices: async () =>
+      [
+        { kind: 'audioinput', deviceId: 'default', label: '' },
+        { kind: 'audioinput', deviceId: 'usb', label: 'USB Mic' },
+        { kind: 'videoinput', deviceId: 'cam', label: 'Cam' },
+        { kind: 'audiooutput', deviceId: 'default', label: 'AirPods Pro' },
+        { kind: 'audioinput', deviceId: '', label: '' },
+      ] as MediaDeviceInfo[],
+  };
+  it('只列出麦克风，空名称有占位', async () => {
+    expect(await listAudioInputs(md)).toEqual([
+      { deviceId: 'default', label: '麦克风 1' },
+      { deviceId: 'usb', label: 'USB Mic' },
+    ]);
+  });
+  it('默认输出设备名', async () => {
+    expect(await defaultOutputLabel(md)).toBe('AirPods Pro');
+  });
+  it('错误提示为中文', () => {
+    expect(micErrorMessage({ name: 'NotAllowedError' })).toContain('权限');
+    expect(micErrorMessage({ name: 'NotFoundError' })).toContain('没有找到');
+    expect(micErrorMessage(new Error('x'))).toContain('失败');
   });
 });
