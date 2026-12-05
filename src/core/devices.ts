@@ -16,6 +16,21 @@ export function estimateLatencyMs(ctx: Pick<AudioContext, 'baseLatency'> & { out
   return Math.round(((base ?? 0) + out) * 1000);
 }
 
+/** 拿不到麦克风输入延迟时按这个估（毫秒） */
+export const ASSUMED_INPUT_LATENCY_MS = 10;
+
+/**
+ * 监听延迟的如实说法：“嘴到耳” ≈ 输入延迟 + 链路内延迟 + 输出延迟。
+ * outputMs 应已包含链路内延迟（压缩器 look-ahead）；inputMs 拿不到就按 ASSUMED_INPUT_LATENCY_MS 估。
+ * 结果给一个 10 毫秒宽的区间，例如“约 30–40 毫秒（估计）”。
+ */
+export function describeLatency(outputMs: number | null, inputMs: number | null): string | null {
+  if (outputMs === null || !Number.isFinite(outputMs)) return null;
+  const total = outputMs + (inputMs !== null && Number.isFinite(inputMs) ? inputMs : ASSUMED_INPUT_LATENCY_MS);
+  const low = Math.max(0, Math.floor(total / 5) * 5);
+  return `约 ${low}–${low + 10} 毫秒（估计）`;
+}
+
 export interface AudioDeviceInfo {
   deviceId: string;
   label: string;
