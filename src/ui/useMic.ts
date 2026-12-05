@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { createBrowserMixer, type MicMixer } from '../core/mixer';
-import { defaultOutputLabel, listAudioInputs, looksLikeBluetooth, micErrorMessage, type AudioDeviceInfo } from '../core/devices';
+import { describeLatency, defaultOutputLabel, listAudioInputs, looksLikeBluetooth, micErrorMessage, type AudioDeviceInfo } from '../core/devices';
 import type { MixerSettings } from '../core/settings';
+import type { PresetId } from '../core/presets';
 
 export const micSupported =
   typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof AudioContext !== 'undefined';
@@ -15,7 +16,8 @@ export interface MicState {
   busy: boolean;
   error: string | null;
   devices: AudioDeviceInfo[];
-  latency: number | null;
+  /** 监听延迟的如实说法（估计区间），没开麦时为 null */
+  latency: string | null;
   bluetooth: boolean;
   /** 第一次开麦：显示“建议戴耳机唱”几秒 */
   tip: boolean;
@@ -23,11 +25,12 @@ export interface MicState {
   setDevice: (deviceId: string) => void;
   setVolume: (v: number) => void;
   setEffect: (v: number) => void;
+  setPreset: (id: PresetId) => void;
   clearError: () => void;
 }
 
 /**
- * 本地麦克风监听（麦克风 → 增益 → 压缩/限幅 → 干声 + 混响 → 输出）。
+ * 本地麦克风监听（麦克风 → 增益 → EQ → 压缩 → 干声 + 回声 + 混响 → 软限幅 → 输出）。
  * 由演唱页持有；演唱页回首页时只是隐藏，不卸载，所以麦克风 track 保持同一条。
  */
 export function useMic(settings: MixerSettings, setSettings: Dispatch<SetStateAction<MixerSettings>>): MicState {
@@ -36,7 +39,7 @@ export function useMic(settings: MixerSettings, setSettings: Dispatch<SetStateAc
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
-  const [latency, setLatency] = useState<number | null>(null);
+  const [latency, setLatency] = useState<string | null>(null);
   const [activeLabel, setActiveLabel] = useState('');
   const [outputLabel, setOutputLabel] = useState('');
   const [tip, setTip] = useState(false);
@@ -44,7 +47,7 @@ export function useMic(settings: MixerSettings, setSettings: Dispatch<SetStateAc
   const attemptRef = useRef(0);
 
   if (!mixerRef.current && micSupported) {
-    mixerRef.current = createBrowserMixer({ micVolume: settings.micVolume, reverb: settings.reverb });
+    mixerRef.current = createBrowserMixer({ micVolume: settings.micVolume, effect: settings.effect, preset: settings.preset });
     // 仅开发模式：方便在控制台检查 __ktvMixer.activeTrack（切歌、回首页再继续后应仍是同一个 live track）
     if (import.meta.env.DEV) (window as unknown as { __ktvMixer?: MicMixer }).__ktvMixer = mixerRef.current;
   }
@@ -79,7 +82,10 @@ export function useMic(settings: MixerSettings, setSettings: Dispatch<SetStateAc
       setLatency(null);
       return;
     }
-    const update = () => setLatency(mixerRef.current?.latencyMs() ?? null);
+    const update = () => {
+      const m = mixerRef.current;
+      setLatency(m ? describeLatency(m.latencyMs(), m.inputLatencyMs()) : null);
+    };
     update();
     const id = window.setInterval(update, 1000);
     return () => window.clearInterval(id);
@@ -162,8 +168,16 @@ export function useMic(settings: MixerSettings, setSettings: Dispatch<SetStateAc
 
   const setEffect = useCallback(
     (v: number) => {
-      setSettings((s) => ({ ...s, reverb: v }));
-      mixerRef.current?.setReverb(v);
+      setSettings((s) => ({ ...s, effect: v }));
+      mixerRef.current?.setEffect(v);
+    },
+    [setSettings],
+  );
+
+  const setPreset = useCallback(
+    (id: PresetId) => {
+      setSettings((s) => ({ ...s, preset: id }));
+      void mixerRef.current?.setPreset(id);
     },
     [setSettings],
   );
@@ -184,6 +198,7 @@ export function useMic(settings: MixerSettings, setSettings: Dispatch<SetStateAc
     setDevice,
     setVolume,
     setEffect,
+    setPreset,
     clearError: useCallback(() => setError(null), []),
   };
 }

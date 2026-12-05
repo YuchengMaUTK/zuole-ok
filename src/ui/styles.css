@@ -565,6 +565,11 @@ select {
   pointer-events: none;
   transition: opacity 0.15s;
 }
+.queue-item:hover .queue-info,
+.queue-item:focus-within .queue-info {
+  /* 悬停时标题给操作按钮让位（4 个按钮 + 间距），超出部分截断加省略号 */
+  padding-right: calc(4 * 28px + 3 * 2px + 4px + var(--sp-2));
+}
 .queue-item:hover .queue-actions,
 .queue-item:focus-within .queue-actions {
   opacity: 1;
@@ -572,6 +577,42 @@ select {
 }
 
 /* 设置抽屉 */
+.preset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+}
+.preset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.preset:hover {
+  border-color: var(--muted);
+}
+.preset.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.preset-name {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.preset-hint {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  line-height: 1.4;
+}
+
 .drawer-body {
   padding: var(--sp-4);
   display: flex;
@@ -772,6 +813,25 @@ select {
 }
 .slider input[type='range']:active::-webkit-slider-thumb {
   transform: scale(1.3);
+}
+
+.slider-label-btn {
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted transparent;
+  text-underline-offset: 3px;
+  transition: color 0.15s, text-decoration-color 0.15s;
+}
+.slider-label-btn:hover,
+.slider-label-btn:focus-visible {
+  color: var(--fg);
+  text-decoration-color: var(--muted);
 }
 
 .badge-wrap {

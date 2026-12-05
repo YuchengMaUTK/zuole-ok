@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import * as Q from '../core/queue';
 import { continueTarget } from '../core/session';
+import { clearProgress } from '../core/progress';
 import type { VideoMeta } from '../core/youtube';
 
 let state: Q.QueueState = Q.loadQueue();
@@ -12,6 +13,8 @@ const listeners = new Set<() => void>();
 
 function set(next: Q.QueueState) {
   if (next === state) return;
+  // 换了一首（含同一首被重新点）：上一首的播放进度作废，刷新后不会误接着唱
+  if (next.current?.key !== state.current?.key) clearProgress();
   state = next;
   Q.saveQueue(state);
   listeners.forEach((l) => l());

@@ -4,6 +4,8 @@ import { peekNext } from '../core/queue';
 import { visibilityAction } from '../core/session';
 import { displayTitle } from '../core/title';
 import { isIpHost } from '../core/origin';
+import { getPreset } from '../core/presets';
+import { PROGRESS_SAVE_MS, clearProgress, loadProgress, resumeStart, saveProgress } from '../core/progress';
 import { loadSettings, saveSettings, type MixerSettings } from '../core/settings';
 import { loadYouTubeApi, PlayerState, type YTPlayer } from './youtubeApi';
 import { formatTime } from './format';
@@ -59,11 +61,44 @@ function IconButton({
   );
 }
 
-function Slider({ label, value, max, step, onChange }: { label: string; value: number; max: number; step: number; onChange: (v: number) => void }) {
+function Slider({
+  label,
+  value,
+  max,
+  step,
+  onChange,
+  onLabelClick,
+  labelTitle,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  step: number;
+  onChange: (v: number) => void;
+  /** 点标签做别的事（“音效”标签 → 打开设置里的预设） */
+  onLabelClick?: () => void;
+  labelTitle?: string;
+}) {
   const pct = Math.round((value / max) * 100);
+  // 标签可点时不用 <label> 包，免得 label 关联到按钮上
+  const Wrap = onLabelClick ? 'div' : 'label';
   return (
-    <label className="slider" title={`${label} ${pct}`}>
-      <span className="slider-label">{label}</span>
+    <Wrap className="slider" title={onLabelClick ? undefined : `${label} ${pct}`}>
+      {onLabelClick ? (
+        <button
+          type="button"
+          className="slider-label slider-label-btn"
+          title={labelTitle}
+          onClick={(e) => {
+            e.preventDefault();
+            onLabelClick();
+          }}
+        >
+          {label}
+        </button>
+      ) : (
+        <span className="slider-label">{label}</span>
+      )}
       <input
         type="range"
         min={0}
@@ -74,7 +109,7 @@ function Slider({ label, value, max, step, onChange }: { label: string; value: n
         style={{ '--pct': `${pct}%` } as React.CSSProperties}
         onChange={(e) => onChange(Number(e.target.value))}
       />
-    </label>
+    </Wrap>
   );
 }
 
@@ -97,9 +132,15 @@ export function Sing({ active, onHome }: Props) {
   const lastLocalVolumeChange = useRef(0);
 
   /** 播放器里实际加载的是哪一项（key 区分同一首歌点了两次） */
-  const loadedRef = useRef<{ key: string; start: number }>({ key: current.key, start: current.start ?? 0 });
+  const loadedRef = useRef<{ key: string; videoId: string; start: number }>({
+    key: current.key,
+    videoId: current.videoId,
+    start: current.start ?? 0,
+  });
   const endedKeyRef = useRef<string | null>(null);
-  const initialRef = useRef({ videoId: current.videoId, start: current.start ?? 0 });
+  // 刷新页面后：同一首从上次存的进度接着唱
+  const initialRef = useRef({ videoId: current.videoId, start: resumeStart(current, loadProgress()) });
+  const lastProgressSave = useRef(0);
   const noticeSeq = useRef(0);
 
   const hasNext = queue.upcoming.length > 0;
@@ -151,8 +192,9 @@ export function Sing({ active, onHome }: Props) {
     const cur = queueStore.get().current;
     if (!p || !cur || loadedRef.current.key === cur.key) return;
     const start = cur.start ?? 0;
-    loadedRef.current = { key: cur.key, start };
+    loadedRef.current = { key: cur.key, videoId: cur.videoId, start };
     endedKeyRef.current = null;
+    saveProgress({ videoId: cur.videoId, seconds: start });
     setTime({ current: start, duration: 0 });
     p.loadVideoById({ videoId: cur.videoId, startSeconds: start });
   }, []);
@@ -171,6 +213,7 @@ export function Sing({ active, onHome }: Props) {
     const key = loadedRef.current.key;
     if (endedKeyRef.current === key) return;
     endedKeyRef.current = key;
+    clearProgress();
     goNext();
   }, [goNext]);
 
@@ -262,8 +305,15 @@ export function Sing({ active, onHome }: Props) {
     const id = window.setInterval(() => {
       const p = playerRef.current;
       if (!p || typeof p.getPlayerState !== 'function') return;
-      setState(p.getPlayerState());
-      setTime({ current: p.getCurrentTime() || 0, duration: p.getDuration() || 0 });
+      const st = p.getPlayerState();
+      const now = p.getCurrentTime() || 0;
+      setState(st);
+      setTime({ current: now, duration: p.getDuration() || 0 });
+      // 每几秒存一次进度，刷新后接着唱
+      if (st === PlayerState.PLAYING && Date.now() - lastProgressSave.current >= PROGRESS_SAVE_MS) {
+        lastProgressSave.current = Date.now();
+        saveProgress({ videoId: loadedRef.current.videoId, seconds: now });
+      }
       // 用户在 YouTube 自带控件里调了音量时同步滑杆（刚拖过滑杆的 1.5 秒内不同步，避免回跳）
       const vol = Date.now() - lastLocalVolumeChange.current > 1500 ? p.getVolume?.() : undefined;
       if (typeof vol === 'number' && Number.isFinite(vol) && Math.round(vol) !== accVolumeRef.current) {
@@ -290,6 +340,17 @@ export function Sing({ active, onHome }: Props) {
       p.playVideo();
     }
   }, [active]);
+
+  // 关页面 / 刷新前再存一次
+  useEffect(() => {
+    const onHide = () => {
+      const p = playerRef.current;
+      if (!p || typeof p.getCurrentTime !== 'function' || endedKeyRef.current === loadedRef.current.key) return;
+      saveProgress({ videoId: loadedRef.current.videoId, seconds: p.getCurrentTime() || 0 });
+    };
+    window.addEventListener('pagehide', onHide);
+    return () => window.removeEventListener('pagehide', onHide);
+  }, []);
 
   useEffect(() => {
     const onFs = () => setIsFullscreen(document.fullscreenElement === rootRef.current);
@@ -398,7 +459,15 @@ export function Sing({ active, onHome }: Props) {
           />
           <Slider label="伴奏" value={settings.accompanimentVolume} max={100} step={1} onChange={onAccompanimentVolume} />
           <Slider label="人声" value={settings.micVolume} max={1} step={0.01} onChange={mic.setVolume} />
-          <Slider label="音效" value={settings.reverb} max={1} step={0.01} onChange={mic.setEffect} />
+          <Slider
+            label="音效"
+            value={settings.effect}
+            max={1}
+            step={0.01}
+            onChange={mic.setEffect}
+            onLabelClick={() => setShowSettings(true)}
+            labelTitle={`音效：${getPreset(settings.preset).name}（点这里换预设）`}
+          />
         </div>
 
         <div className="bar-group">
