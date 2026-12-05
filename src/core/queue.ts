@@ -115,6 +115,11 @@ export function skipFailed(
   return { ...advance(s), skipped: true };
 }
 
+/** 唱完后又按了重唱/继续：重新算作“正在唱” */
+export function markPlaying(s: QueueState): QueueState {
+  return s.finished ? { ...s, finished: false } : s;
+}
+
 /** 补全正在唱的标题等信息（直接打开演唱页链接时，oEmbed 晚一点才回来） */
 export function updateCurrentMeta(s: QueueState, videoId: string, meta: VideoMeta): QueueState {
   if (!s.current || s.current.videoId !== videoId) return s;

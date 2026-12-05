@@ -5,6 +5,7 @@ import {
   EMPTY_QUEUE,
   enqueue,
   isSinging,
+  markPlaying,
   loadQueue,
   moveBy,
   moveTo,
@@ -149,6 +150,15 @@ describe('advance / skipFailed', () => {
     const r = skipFailed(switched, failedKey);
     expect(r.skipped).toBe(false);
     expect(r.state).toBe(switched);
+  });
+});
+
+describe('markPlaying', () => {
+  it('replaying a finished song counts as singing again', () => {
+    const fin = advance(build('a')).state;
+    expect(isSinging(markPlaying(fin))).toBe(true);
+    const s = build('a');
+    expect(markPlaying(s)).toBe(s);
   });
 });
 
