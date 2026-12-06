@@ -83,11 +83,11 @@ function Slider({
   // 标签可点时不用 <label> 包，免得 label 关联到按钮上
   const Wrap = onLabelClick ? 'div' : 'label';
   return (
-    <Wrap className="slider" title={onLabelClick ? undefined : `${label} ${pct}`}>
+    <Wrap className="ktv-slider" title={onLabelClick ? undefined : `${label} ${pct}`}>
       {onLabelClick ? (
         <button
           type="button"
-          className="slider-label slider-label-btn"
+          className="ktv-slider-label ktv-slider-label-btn"
           title={labelTitle}
           onClick={(e) => {
             e.preventDefault();
@@ -97,7 +97,7 @@ function Slider({
           {label}
         </button>
       ) : (
-        <span className="slider-label">{label}</span>
+        <span className="ktv-slider-label">{label}</span>
       )}
       <input
         type="range"

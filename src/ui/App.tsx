@@ -3,6 +3,7 @@ import { isValidVideoId, parseTimeParam, type VideoMeta } from '../core/youtube'
 import { keepSingMounted } from '../core/session';
 import { Home } from './Home';
 import { Sing } from './Sing';
+import { ErrorBoundary } from './ErrorBoundary';
 import { queueStore, useQueue } from './queueStore';
 
 /** 极简 hash 路由：#/ 首页，#/sing/<videoId>?t=秒 演唱页（地址栏始终是正在唱的那首） */
@@ -70,11 +71,21 @@ export function App() {
     location.hash = '#/';
   }, []);
 
+  // 出错后回首页：整页重新加载，从干净状态开始
+  const reloadHome = useCallback(() => {
+    location.hash = '#/';
+    location.reload();
+  }, []);
+
   const onSing = route.page === 'sing' && !!queue.current;
   return (
     <>
       {/* 演唱页进入后一直挂载：回首页只隐藏并暂停，播放器和麦克风保持不变 */}
-      {mountSing && <Sing active={onSing} onHome={goHome} />}
+      {mountSing && (
+        <ErrorBoundary onHome={reloadHome}>
+          <Sing active={onSing} onHome={goHome} />
+        </ErrorBoundary>
+      )}
       {!onSing && <Home onStart={startSinging} onContinue={continueSinging} />}
     </>
   );

@@ -11,5 +11,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    // classNames.test.ts 要读 styles.css 原文（默认 vitest 把 CSS 当空文件）
+    css: { include: [/styles\.css/] },
   },
 });
