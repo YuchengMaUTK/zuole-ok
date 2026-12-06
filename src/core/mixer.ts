@@ -34,8 +34,11 @@ export interface MixerOptions {
   preset?: PresetId;
 }
 
-/** 增益映射：滑块 0..1 → 实际增益 0..MAX_MIC_GAIN */
-export const MAX_MIC_GAIN = 2;
+/**
+ * 增益映射：滑块 0..1 → 实际增益 0..MAX_MIC_GAIN（线性）。
+ * 2026-12 从 2 提到 4：旧版拉满（增益 2）现在在滑块中间，还能再往上推 6 dB。
+ */
+export const MAX_MIC_GAIN = 4;
 /** DelayNode 最大延时（秒） */
 export const MAX_DELAY = 1;
 /** 普通参数平滑（setTargetAtTime 的时间常数，秒） */
@@ -74,12 +77,9 @@ export function softClipCurve(size = 2049, knee = SOFT_CLIP_KNEE): Float32Array<
   return curve;
 }
 
-interface Chain {
-  ctx: AudioContext;
-  stream: MediaStream;
-  preset: PresetId;
-  switching: boolean;
-  source: MediaStreamAudioSourceNode;
+/** 从输入增益到软限幅的整条人声链路（不含麦克风源和输出），app 和离线测量共用 */
+export interface VocalChain {
+  ctx: BaseAudioContext;
   input: GainNode;
   highpass: BiquadFilterNode;
   lowMid: BiquadFilterNode;
@@ -106,7 +106,16 @@ interface Chain {
   convolver: ConvolverNode;
   reverbHp: BiquadFilterNode;
   reverbOut: GainNode;
+  /** 链路出口（软限幅） */
   limiter: WaveShaperNode;
+}
+
+interface Chain extends VocalChain {
+  ctx: AudioContext;
+  stream: MediaStream;
+  preset: PresetId;
+  switching: boolean;
+  source: MediaStreamAudioSourceNode;
 }
 
 /** 回声回路的路由：KTV 包厢左右各自反馈（错开延时），演唱会左右交叉反馈（ping-pong） */
@@ -242,150 +251,19 @@ export class MicMixer {
   }
 
   private build(ctx: AudioContext, stream: MediaStream): Chain {
-    const biquad = (type: BiquadFilterType) => {
-      const f = ctx.createBiquadFilter();
-      f.type = type;
-      return f;
-    };
-    const gain = (v = 1) => {
-      const g = ctx.createGain();
-      g.gain.value = v;
-      return g;
-    };
-    const limiter = ctx.createWaveShaper();
-    limiter.curve = softClipCurve();
-    limiter.oversample = 'none'; // 开过采样会带来额外延迟
-
-    const c: Chain = {
-      ctx,
-      stream,
-      preset: this.opts.preset,
-      switching: false,
-      source: ctx.createMediaStreamSource(stream),
-      input: gain(this.opts.micVolume * MAX_MIC_GAIN),
-      highpass: biquad('highpass'),
-      lowMid: biquad('peaking'),
-      presence: biquad('peaking'),
-      highShelf: biquad('highshelf'),
-      compressor: ctx.createDynamicsCompressor(),
-      dry: gain(),
-      echoSend: gain(0),
-      echoInL: gain(),
-      echoInR: gain(),
-      delayL: ctx.createDelay(MAX_DELAY),
-      delayR: ctx.createDelay(MAX_DELAY),
-      loopHpL: biquad('highpass'),
-      loopLpL: biquad('lowpass'),
-      loopHpR: biquad('highpass'),
-      loopLpR: biquad('lowpass'),
-      fbLL: gain(0),
-      fbLR: gain(0),
-      fbRL: gain(0),
-      fbRR: gain(0),
-      merger: ctx.createChannelMerger(2),
-      echoOut: gain(1),
-      reverbSend: gain(0),
-      convolver: ctx.createConvolver(),
-      reverbHp: biquad('highpass'),
-      reverbOut: gain(1),
-      limiter,
-    };
-    for (const f of [c.highpass, c.loopHpL, c.loopLpL, c.loopHpR, c.loopLpR, c.reverbHp]) f.Q.value = FILTER_Q_NO_PEAK;
-    c.convolver.normalize = true;
-
-    const p = getPreset(this.opts.preset);
-    this.applyStatic(c, p, false);
-    this.applyLevels(c, p, false);
-
-    // 主干
-    c.source.connect(c.input);
-    c.input.connect(c.highpass);
-    c.highpass.connect(c.lowMid);
-    c.lowMid.connect(c.presence);
-    c.presence.connect(c.highShelf);
-    c.highShelf.connect(c.compressor);
-    // 干声
-    c.compressor.connect(c.dry);
-    c.dry.connect(c.limiter);
-    // 回声：wet 从 delay 后面取，反馈环里经过高通 + 低通
-    c.compressor.connect(c.echoSend);
-    c.echoSend.connect(c.echoInL);
-    c.echoSend.connect(c.echoInR);
-    c.echoInL.connect(c.delayL);
-    c.echoInR.connect(c.delayR);
-    c.delayL.connect(c.loopHpL);
-    c.loopHpL.connect(c.loopLpL);
-    c.loopLpL.connect(c.fbLL);
-    c.loopLpL.connect(c.fbLR);
-    c.delayR.connect(c.loopHpR);
-    c.loopHpR.connect(c.loopLpR);
-    c.loopLpR.connect(c.fbRR);
-    c.loopLpR.connect(c.fbRL);
-    c.fbLL.connect(c.delayL);
-    c.fbRL.connect(c.delayL);
-    c.fbRR.connect(c.delayR);
-    c.fbLR.connect(c.delayR);
-    c.delayL.connect(c.merger, 0, 0);
-    c.delayR.connect(c.merger, 0, 1);
-    c.merger.connect(c.echoOut);
-    c.echoOut.connect(c.limiter);
-    // 混响
-    c.compressor.connect(c.reverbSend);
-    c.reverbSend.connect(c.convolver);
-    c.convolver.connect(c.reverbHp);
-    c.reverbHp.connect(c.reverbOut);
-    c.reverbOut.connect(c.limiter);
-    // 软限幅 → 输出
-    c.limiter.connect(ctx.destination);
-    return c;
+    const vc = buildVocalChain(ctx, this.opts);
+    const source = ctx.createMediaStreamSource(stream);
+    source.connect(vc.input);
+    vc.limiter.connect(ctx.destination);
+    return { ...vc, ctx, stream, source, preset: this.opts.preset, switching: false };
   }
 
-  /** EQ、压缩、回声延时/滤波、混响 IR（smooth = 切换时用 setTargetAtTime） */
   private applyStatic(c: Chain, p: VocalPreset, smooth: boolean) {
-    const { ctx } = c;
-    const set = (param: AudioParam, v: number, tau = PARAM_TAU) => (smooth ? target(ctx, param, v, tau) : void (param.value = v));
-    set(c.highpass.frequency, p.eq.highpass);
-    set(c.lowMid.frequency, p.eq.lowMid.freq);
-    set(c.lowMid.gain, p.eq.lowMid.gain);
-    set(c.lowMid.Q, p.eq.lowMid.q);
-    set(c.presence.frequency, p.eq.presence.freq);
-    set(c.presence.gain, p.eq.presence.gain);
-    set(c.presence.Q, p.eq.presence.q);
-    set(c.highShelf.frequency, p.eq.highShelf.freq);
-    set(c.highShelf.gain, p.eq.highShelf.gain);
-    const comp = p.compressor;
-    set(c.compressor.threshold, comp.threshold);
-    set(c.compressor.ratio, comp.ratio);
-    set(c.compressor.knee, comp.knee);
-    set(c.compressor.attack, comp.attack);
-    set(c.compressor.release, comp.release);
-    const right = p.echo.pingPong ? p.echo.delayL : p.echo.delayR;
-    set(c.delayL.delayTime, Math.min(MAX_DELAY, p.echo.delayL), DELAY_TAU);
-    set(c.delayR.delayTime, Math.min(MAX_DELAY, right), DELAY_TAU);
-    for (const f of [c.loopHpL, c.loopHpR]) set(f.frequency, p.echo.highpass);
-    for (const f of [c.loopLpL, c.loopLpR]) set(f.frequency, p.echo.lowpass);
-    const r = echoRouting(p);
-    set(c.echoInL.gain, r.inL);
-    set(c.echoInR.gain, r.inR);
-    set(c.reverbHp.frequency, p.reverb.returnHighpass);
-    set(c.dry.gain, p.dry);
-    c.convolver.buffer = createImpulseBuffer(ctx, { decay: p.reverb.decay, preDelay: p.reverb.preDelay });
+    applyPresetStatic(c, p, smooth);
   }
 
-  /** 回声/混响送量、反馈、返回增益 */
   private applyLevels(c: Chain, p: VocalPreset, smooth: boolean) {
-    const { ctx } = c;
-    const set = (param: AudioParam, v: number) => (smooth ? target(ctx, param, v) : void (param.value = v));
-    const s = sendLevels(p, this.opts.effect);
-    const r = echoRouting(p);
-    set(c.echoSend.gain, s.echo);
-    set(c.reverbSend.gain, s.reverb);
-    set(c.fbLL.gain, r.ll);
-    set(c.fbRR.gain, r.rr);
-    set(c.fbLR.gain, r.lr);
-    set(c.fbRL.gain, r.rl);
-    set(c.echoOut.gain, 1);
-    set(c.reverbOut.gain, 1);
+    applyPresetLevels(c, p, this.opts.effect, smooth);
   }
 
   private async teardown(): Promise<void> {
@@ -419,7 +297,7 @@ function clamp01(v: number): number {
 const defaultWait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** 平滑地把参数移到目标值（先 hold 住当前值，避免 cancel 后跳变） */
-function target(ctx: AudioContext, param: AudioParam, value: number, tau = PARAM_TAU) {
+function target(ctx: BaseAudioContext, param: AudioParam, value: number, tau = PARAM_TAU) {
   const now = ctx.currentTime;
   if (typeof param.setTargetAtTime !== 'function') {
     param.value = value;
@@ -441,4 +319,148 @@ export function createBrowserMixer(opts: MixerOptions): MicMixer {
     },
     opts,
   );
+}
+
+/**
+ * 建一条完整人声链路（输入增益 → EQ → 压缩 → 干声/回声/混响 → 软限幅），按预设和“音效”量设好参数。
+ * 不连麦克风也不连输出：MicMixer 接麦克风和 destination；离线测量（docs/measure）接测试信号和 OfflineAudioContext。
+ */
+export function buildVocalChain(ctx: BaseAudioContext, opts: Required<MixerOptions>): VocalChain {
+  const biquad = (type: BiquadFilterType) => {
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    return f;
+  };
+  const gain = (v = 1) => {
+    const g = ctx.createGain();
+    g.gain.value = v;
+    return g;
+  };
+  const limiter = ctx.createWaveShaper();
+  limiter.curve = softClipCurve();
+  limiter.oversample = 'none'; // 开过采样会带来额外延迟
+
+  const c: VocalChain = {
+    ctx,
+    input: gain(clamp01(opts.micVolume) * MAX_MIC_GAIN),
+    highpass: biquad('highpass'),
+    lowMid: biquad('peaking'),
+    presence: biquad('peaking'),
+    highShelf: biquad('highshelf'),
+    compressor: ctx.createDynamicsCompressor(),
+    dry: gain(),
+    echoSend: gain(0),
+    echoInL: gain(),
+    echoInR: gain(),
+    delayL: ctx.createDelay(MAX_DELAY),
+    delayR: ctx.createDelay(MAX_DELAY),
+    loopHpL: biquad('highpass'),
+    loopLpL: biquad('lowpass'),
+    loopHpR: biquad('highpass'),
+    loopLpR: biquad('lowpass'),
+    fbLL: gain(0),
+    fbLR: gain(0),
+    fbRL: gain(0),
+    fbRR: gain(0),
+    merger: ctx.createChannelMerger(2),
+    echoOut: gain(1),
+    reverbSend: gain(0),
+    convolver: ctx.createConvolver(),
+    reverbHp: biquad('highpass'),
+    reverbOut: gain(1),
+    limiter,
+  };
+  for (const f of [c.highpass, c.loopHpL, c.loopLpL, c.loopHpR, c.loopLpR, c.reverbHp]) f.Q.value = FILTER_Q_NO_PEAK;
+  c.convolver.normalize = true;
+
+  const p = getPreset(opts.preset);
+  applyPresetStatic(c, p, false);
+  applyPresetLevels(c, p, opts.effect, false);
+
+  // 主干
+  c.input.connect(c.highpass);
+  c.highpass.connect(c.lowMid);
+  c.lowMid.connect(c.presence);
+  c.presence.connect(c.highShelf);
+  c.highShelf.connect(c.compressor);
+  // 干声
+  c.compressor.connect(c.dry);
+  c.dry.connect(c.limiter);
+  // 回声：wet 从 delay 后面取，反馈环里经过高通 + 低通
+  c.compressor.connect(c.echoSend);
+  c.echoSend.connect(c.echoInL);
+  c.echoSend.connect(c.echoInR);
+  c.echoInL.connect(c.delayL);
+  c.echoInR.connect(c.delayR);
+  c.delayL.connect(c.loopHpL);
+  c.loopHpL.connect(c.loopLpL);
+  c.loopLpL.connect(c.fbLL);
+  c.loopLpL.connect(c.fbLR);
+  c.delayR.connect(c.loopHpR);
+  c.loopHpR.connect(c.loopLpR);
+  c.loopLpR.connect(c.fbRR);
+  c.loopLpR.connect(c.fbRL);
+  c.fbLL.connect(c.delayL);
+  c.fbRL.connect(c.delayL);
+  c.fbRR.connect(c.delayR);
+  c.fbLR.connect(c.delayR);
+  c.delayL.connect(c.merger, 0, 0);
+  c.delayR.connect(c.merger, 0, 1);
+  c.merger.connect(c.echoOut);
+  c.echoOut.connect(c.limiter);
+  // 混响
+  c.compressor.connect(c.reverbSend);
+  c.reverbSend.connect(c.convolver);
+  c.convolver.connect(c.reverbHp);
+  c.reverbHp.connect(c.reverbOut);
+  c.reverbOut.connect(c.limiter);
+  return c;
+}
+
+/** EQ、压缩、回声延时/滤波、混响 IR（smooth = 切换时用 setTargetAtTime） */
+export function applyPresetStatic(c: VocalChain, p: VocalPreset, smooth: boolean): void {
+  const { ctx } = c;
+  const set = (param: AudioParam, v: number, tau = PARAM_TAU) => (smooth ? target(ctx, param, v, tau) : void (param.value = v));
+  set(c.highpass.frequency, p.eq.highpass);
+  set(c.lowMid.frequency, p.eq.lowMid.freq);
+  set(c.lowMid.gain, p.eq.lowMid.gain);
+  set(c.lowMid.Q, p.eq.lowMid.q);
+  set(c.presence.frequency, p.eq.presence.freq);
+  set(c.presence.gain, p.eq.presence.gain);
+  set(c.presence.Q, p.eq.presence.q);
+  set(c.highShelf.frequency, p.eq.highShelf.freq);
+  set(c.highShelf.gain, p.eq.highShelf.gain);
+  const comp = p.compressor;
+  set(c.compressor.threshold, comp.threshold);
+  set(c.compressor.ratio, comp.ratio);
+  set(c.compressor.knee, comp.knee);
+  set(c.compressor.attack, comp.attack);
+  set(c.compressor.release, comp.release);
+  const right = p.echo.pingPong ? p.echo.delayL : p.echo.delayR;
+  set(c.delayL.delayTime, Math.min(MAX_DELAY, p.echo.delayL), DELAY_TAU);
+  set(c.delayR.delayTime, Math.min(MAX_DELAY, right), DELAY_TAU);
+  for (const f of [c.loopHpL, c.loopHpR]) set(f.frequency, p.echo.highpass);
+  for (const f of [c.loopLpL, c.loopLpR]) set(f.frequency, p.echo.lowpass);
+  const r = echoRouting(p);
+  set(c.echoInL.gain, r.inL);
+  set(c.echoInR.gain, r.inR);
+  set(c.reverbHp.frequency, p.reverb.returnHighpass);
+  set(c.dry.gain, p.dry);
+  c.convolver.buffer = createImpulseBuffer(ctx, { decay: p.reverb.decay, preDelay: p.reverb.preDelay });
+}
+
+/** 回声/混响送量、反馈、返回增益 */
+export function applyPresetLevels(c: VocalChain, p: VocalPreset, effect: number, smooth: boolean): void {
+  const { ctx } = c;
+  const set = (param: AudioParam, v: number) => (smooth ? target(ctx, param, v) : void (param.value = v));
+  const s = sendLevels(p, effect);
+  const r = echoRouting(p);
+  set(c.echoSend.gain, s.echo);
+  set(c.reverbSend.gain, s.reverb);
+  set(c.fbLL.gain, r.ll);
+  set(c.fbRR.gain, r.rr);
+  set(c.fbLR.gain, r.lr);
+  set(c.fbRL.gain, r.rl);
+  set(c.echoOut.gain, 1);
+  set(c.reverbOut.gain, 1);
 }

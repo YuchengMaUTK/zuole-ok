@@ -12,7 +12,7 @@ import {
   softClipCurve,
 } from './mixer';
 import { describeLatency, estimateLatencyMs, looksLikeBluetooth } from './devices';
-import { DEFAULT_SETTINGS, loadSettings, saveSettings } from './settings';
+import { DEFAULT_SETTINGS, SETTINGS_VERSION, loadSettings, saveSettings } from './settings';
 import { generateImpulseChannels } from './reverb';
 import {
   DEFAULT_EFFECT,
@@ -20,6 +20,7 @@ import {
   MAX_FEEDBACK,
   PRESETS,
   PRESET_ORDER,
+  SEND_RESCALE,
   clampFeedback,
   effectScale,
   getPreset,
@@ -497,6 +498,53 @@ describe('切预设：先渐变到 0，改完再渐变回来', () => {
     expect(n.echoOut.gain.targets.map((t) => t[0])).toEqual([0, 1]);
   });
 
+  it('依次切四个预设：信号通路上（麦克风能走到输出的）那些节点的参数和 IR 真的变了；“音效”也改到同一批节点', async () => {
+    const env = setup({ micVolume: 0.5, effect: 0.5, preset: 'ktv' });
+    await env.mixer.start();
+    const ctx = env.contexts[0];
+    const n = chainNodes(ctx);
+    // 从麦克风源出发能到达的节点
+    const reach = new Set<MockNode>();
+    const walk = (x: MockNode) => {
+      if (reach.has(x)) return;
+      reach.add(x);
+      x.connections.forEach(walk);
+    };
+    walk(n.source);
+    expect(reach.has(ctx.destination)).toBe(true);
+    for (const x of [n.echoSend, n.delayL, n.delayR, n.fbLL, n.fbLR, n.convolver, n.reverbSend, n.dry, n.limiter]) expect(reach.has(x)).toBe(true);
+    // 整个 context 里只有这一套 delay / convolver（不存在“改了另一套没接上的节点”）
+    expect(byKind(ctx, 'delay')).toEqual([n.delayL, n.delayR]);
+    expect(byKind(ctx, 'convolver')).toEqual([n.convolver]);
+
+    let lastIr = n.convolver.buffer;
+    for (const id of ['concert', 'studio', 'natural', 'ktv'] as const) {
+      const p = PRESETS[id];
+      const sw = env.mixer.setPreset(id);
+      await env.flush();
+      await env.flush();
+      await sw;
+      expect(env.mixer.activePreset).toBe(id);
+      expect(n.delayL.delayTime.value).toBeCloseTo(p.echo.delayL);
+      expect(n.delayR.delayTime.value).toBeCloseTo(p.echo.pingPong ? p.echo.delayL : p.echo.delayR);
+      expect(n.echoSend.gain.value).toBeCloseTo(p.echo.send);
+      expect(n.reverbSend.gain.value).toBeCloseTo(p.reverb.send);
+      const r = echoRouting(p);
+      expect([n.fbLL.gain.value, n.fbRR.gain.value, n.fbLR.gain.value, n.fbRL.gain.value]).toEqual([r.ll, r.rr, r.lr, r.rl]);
+      expect(n.dry.gain.value).toBe(p.dry);
+      expect(n.convolver.buffer).not.toBe(lastIr); // 换了一个新 IR
+      expect((n.convolver.buffer as { length: number }).length).toBe(
+        Math.floor(ctx.sampleRate * p.reverb.preDelay) + Math.floor(ctx.sampleRate * p.reverb.decay),
+      );
+      lastIr = n.convolver.buffer;
+      // “音效”拉满：同一批节点上的送量翻倍
+      env.mixer.setEffect(1);
+      expect(n.echoSend.gain.value).toBeCloseTo(p.echo.send * 2);
+      expect(n.reverbSend.gain.value).toBeCloseTo(p.reverb.send * 2);
+      env.mixer.setEffect(0.5);
+    }
+  });
+
   it('切换中调“音效”不会提前把 wet 拉回来，渐变回来时用新值', async () => {
     const env = setup({ micVolume: 0.5, effect: 0.5, preset: 'ktv' });
     await env.mixer.start();
@@ -561,10 +609,11 @@ describe('预设数值（report §0.2）', () => {
   });
   it.each([
     // id, 高通, 中低频 dB, 提亮 dB, 高架 dB, 阈值, 比率, attack, release, 回声 L/R, 反馈, 回声送, 混响衰减, 预延时, 混响送, 干声
-    ['ktv', 100, -3, 3, 2, -24, 3, 0.005, 0.15, 0.18, 0.2, 0.3, 0.25, 1.8, 0.025, 0.2, 1.0],
-    ['concert', 100, -2, 2, 2, -24, 3, 0.005, 0.15, 0.28, 0.28, 0.35, 0.2, 3.0, 0.04, 0.3, 0.9],
-    ['studio', 90, -3, 2, 1, -22, 3, 0.005, 0.12, 0.18, 0.2, 0, 0, 0.9, 0.02, 0.1, 1.0],
-    ['natural', 100, 0, 0, 0, -20, 2, 0.01, 0.15, 0.18, 0.2, 0, 0, 0.5, 0.01, 0.06, 1.0],
+    // 2026-12：回声/混响送量统一是旧版的 2 倍（SEND_RESCALE）
+    ['ktv', 100, -3, 3, 2, -24, 3, 0.005, 0.15, 0.18, 0.2, 0.3, 0.5, 1.8, 0.025, 0.4, 1.0],
+    ['concert', 100, -2, 2, 2, -24, 3, 0.005, 0.15, 0.28, 0.28, 0.35, 0.4, 3.0, 0.04, 0.6, 0.9],
+    ['studio', 90, -3, 2, 1, -22, 3, 0.005, 0.12, 0.18, 0.2, 0, 0, 0.9, 0.02, 0.2, 1.0],
+    ['natural', 100, 0, 0, 0, -20, 2, 0.01, 0.15, 0.18, 0.2, 0, 0, 0.5, 0.01, 0.12, 1.0],
   ] as const)('%s', (id, hp, lm, pr, hs, th, ra, at, re, dl, dr, fb, es, rd, pd, rs, dry) => {
     const p = PRESETS[id];
     expect(p.eq.highpass).toBe(hp);
@@ -611,8 +660,12 @@ describe('预设数值（report §0.2）', () => {
     expect(effectScale(0)).toBe(0);
     expect(effectScale(1)).toBe(2);
     expect(effectScale(9)).toBe(2);
-    expect(sendLevels(PRESETS.ktv, 0.5)).toEqual({ echo: 0.25, reverb: 0.2 });
-    expect(sendLevels(PRESETS.ktv, 1)).toEqual({ echo: 0.5, reverb: 0.4 });
+    expect(sendLevels(PRESETS.ktv, 0.5)).toEqual({ echo: 0.5, reverb: 0.4 });
+    expect(sendLevels(PRESETS.ktv, 1)).toEqual({ echo: 1, reverb: 0.8 });
+    // 新的 0.5 = 旧版拉满；预设之间比例不变（录音棚、原声仍然没有回声、混响更少）
+    expect(SEND_RESCALE).toBe(2);
+    expect(PRESETS.studio.reverb.send).toBeLessThan(PRESETS.ktv.reverb.send);
+    expect(PRESETS.natural.reverb.send).toBeLessThan(PRESETS.studio.reverb.send);
   });
 });
 
@@ -655,14 +708,42 @@ describe('设置持久化', () => {
     const m = new Map<string, string>();
     return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
   }
-  it('新用户默认值：伴奏 65、人声 0.55、KTV 包厢、音效 0.5', () => {
+  it('新用户默认值：伴奏 80、人声 0.5（增益 2）、KTV 包厢、音效 0.5', () => {
     expect(loadSettings(memStorage())).toEqual(DEFAULT_SETTINGS);
-    expect(DEFAULT_SETTINGS).toMatchObject({ accompanimentVolume: 65, micVolume: 0.55, preset: 'ktv', effect: 0.5 });
+    expect(DEFAULT_SETTINGS).toMatchObject({ accompanimentVolume: 80, micVolume: 0.5, preset: 'ktv', effect: 0.5 });
+    expect(DEFAULT_SETTINGS.micVolume * MAX_MIC_GAIN).toBe(2);
   });
-  it('已存的旧设置保持不变（只改新用户默认值）', () => {
+  it('旧版（无 version）设置迁移到新刻度：滑块位置变了，实际人声增益和回声/混响送量不变', () => {
     const st = memStorage();
+    // Eason 本机：人声 0.7（旧增益 1.4）、音效 0.5、伴奏 60
+    st.setItem('ktv.mixer.v1', JSON.stringify({ deviceId: 'd', micVolume: 0.7, effect: 0.5, preset: 'concert', accompanimentVolume: 60, headphoneTipShown: true }));
+    const s = loadSettings(st);
+    expect(s).toMatchObject({ deviceId: 'd', preset: 'concert', accompanimentVolume: 60, headphoneTipShown: true });
+    expect(s.micVolume).toBeCloseTo(0.35);
+    expect(s.effect).toBeCloseTo(0.25);
+    expect(s.micVolume * MAX_MIC_GAIN).toBeCloseTo(0.7 * 2); // 旧版 MAX_MIC_GAIN = 2
+    // 每个预设的实际送量和旧版一样（旧送量 = 新送量 / SEND_RESCALE，旧倍数 = 0.5 × 2）
+    for (const id of PRESET_ORDER) {
+      const now = sendLevels(PRESETS[id], s.effect);
+      expect(now.echo).toBeCloseTo((PRESETS[id].echo.send / SEND_RESCALE) * 1);
+      expect(now.reverb).toBeCloseTo((PRESETS[id].reverb.send / SEND_RESCALE) * 1);
+    }
+    // 旧版拉满 → 新版正好在中间
+    st.setItem('ktv.mixer.v1', JSON.stringify({ micVolume: 1, effect: 1 }));
+    expect(loadSettings(st)).toMatchObject({ micVolume: 0.5, effect: 0.5 });
+    // 更早的存档没有 effect 字段：用新默认值
     st.setItem('ktv.mixer.v1', JSON.stringify({ deviceId: '', micVolume: 0.35, reverb: 0.3, accompanimentVolume: 80, headphoneTipShown: true }));
-    expect(loadSettings(st)).toMatchObject({ micVolume: 0.35, accompanimentVolume: 80, preset: 'ktv', effect: DEFAULT_EFFECT });
+    expect(loadSettings(st)).toMatchObject({ micVolume: 0.175, accompanimentVolume: 80, preset: 'ktv', effect: DEFAULT_EFFECT });
+  });
+  it('迁移只做一次：保存时写入 version，再读不会再减半', () => {
+    const st = memStorage();
+    st.setItem('ktv.mixer.v1', JSON.stringify({ micVolume: 0.7, effect: 0.5, accompanimentVolume: 60 }));
+    const s = loadSettings(st);
+    saveSettings(s, st);
+    expect(JSON.parse(st.getItem('ktv.mixer.v1')!).version).toBe(SETTINGS_VERSION);
+    expect(loadSettings(st)).toEqual(s);
+    saveSettings(loadSettings(st), st);
+    expect(loadSettings(st).micVolume).toBeCloseTo(0.35);
   });
   it('保存后读取', () => {
     const st = memStorage();
@@ -674,7 +755,7 @@ describe('设置持久化', () => {
     const st = memStorage();
     st.setItem('ktv.mixer.v1', '{bad json');
     expect(loadSettings(st)).toEqual(DEFAULT_SETTINGS);
-    st.setItem('ktv.mixer.v1', JSON.stringify({ micVolume: 9, effect: 'a', preset: 'disco', deviceId: 3, accompanimentVolume: 300 }));
+    st.setItem('ktv.mixer.v1', JSON.stringify({ version: 2, micVolume: 9, effect: 'a', preset: 'disco', deviceId: 3, accompanimentVolume: 300 }));
     expect(loadSettings(st)).toMatchObject({
       micVolume: 1,
       effect: DEFAULT_SETTINGS.effect,

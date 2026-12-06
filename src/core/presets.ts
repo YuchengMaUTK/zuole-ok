@@ -3,6 +3,10 @@
  *
  * 数值来源：调研报告 §0.2（KTV 前级说明书示例值、开源实现取值归纳出的起点，不是某家 KTV 的出厂值）。
  * 单位：频率 Hz，增益 dB，时间秒（回声延时、混响预延时也是秒）。
+ *
+ * 2026-12 试唱后：四个预设的回声/混响送量统一放大到原来的 2 倍（= 旧版“音效”拉满的效果，
+ * Eason 戴耳机觉得这样最有 KTV 味）。统一按同一倍数放大，预设之间的差别不变，旧设置也能精确换算
+ * （见 settings.ts 的 SETTINGS_VERSION 迁移）。离线测量见 docs/preset-measurements.md。
  */
 
 export type PresetId = 'ktv' | 'concert' | 'studio' | 'natural';
@@ -67,8 +71,8 @@ export const PRESETS: Record<PresetId, VocalPreset> = {
       highShelf: { freq: 10000, gain: 2 },
     },
     compressor: { threshold: -24, ratio: 3, knee: 6, attack: 0.005, release: 0.15 },
-    echo: { delayL: 0.18, delayR: 0.2, pingPong: false, feedback: 0.3, lowpass: 4000, highpass: 250, send: 0.25 },
-    reverb: { decay: 1.8, preDelay: 0.025, returnHighpass: 200, send: 0.2 },
+    echo: { delayL: 0.18, delayR: 0.2, pingPong: false, feedback: 0.3, lowpass: 4000, highpass: 250, send: 0.5 },
+    reverb: { decay: 1.8, preDelay: 0.025, returnHighpass: 200, send: 0.4 },
     dry: 1.0,
   },
   concert: {
@@ -82,8 +86,8 @@ export const PRESETS: Record<PresetId, VocalPreset> = {
       highShelf: { freq: 10000, gain: 2 },
     },
     compressor: { threshold: -24, ratio: 3, knee: 6, attack: 0.005, release: 0.15 },
-    echo: { delayL: 0.28, delayR: 0.28, pingPong: true, feedback: 0.35, lowpass: 3500, highpass: 250, send: 0.2 },
-    reverb: { decay: 3.0, preDelay: 0.04, returnHighpass: 200, send: 0.3 },
+    echo: { delayL: 0.28, delayR: 0.28, pingPong: true, feedback: 0.35, lowpass: 3500, highpass: 250, send: 0.4 },
+    reverb: { decay: 3.0, preDelay: 0.04, returnHighpass: 200, send: 0.6 },
     dry: 0.9,
   },
   studio: {
@@ -98,7 +102,7 @@ export const PRESETS: Record<PresetId, VocalPreset> = {
     },
     compressor: { threshold: -22, ratio: 3, knee: 6, attack: 0.005, release: 0.12 },
     echo: { delayL: 0.18, delayR: 0.2, pingPong: false, feedback: 0, lowpass: 4000, highpass: 250, send: 0 },
-    reverb: { decay: 0.9, preDelay: 0.02, returnHighpass: 200, send: 0.1 },
+    reverb: { decay: 0.9, preDelay: 0.02, returnHighpass: 200, send: 0.2 },
     dry: 1.0,
   },
   natural: {
@@ -113,13 +117,16 @@ export const PRESETS: Record<PresetId, VocalPreset> = {
     },
     compressor: { threshold: -20, ratio: 2, knee: 6, attack: 0.01, release: 0.15 },
     echo: { delayL: 0.18, delayR: 0.2, pingPong: false, feedback: 0, lowpass: 4000, highpass: 250, send: 0 },
-    reverb: { decay: 0.5, preDelay: 0.01, returnHighpass: 200, send: 0.06 },
+    reverb: { decay: 0.5, preDelay: 0.01, returnHighpass: 200, send: 0.12 },
     dry: 1.0,
   },
 };
 
 export const PRESET_ORDER: PresetId[] = ['ktv', 'concert', 'studio', 'natural'];
 export const DEFAULT_PRESET: PresetId = 'ktv';
+
+/** 2026-12 送量统一放大的倍数（旧设置迁移时用：新“音效”= 旧“音效” / SEND_RESCALE） */
+export const SEND_RESCALE = 2;
 
 /**
  * “音效”滑块（0..1）→ 回声送量、混响送量的倍数。
