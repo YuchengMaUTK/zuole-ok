@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>开唱 预设离线测量</title>
+  </head>
+  <body style="font-family: sans-serif; padding: 16px">
+    <h1>预设离线测量</h1>
+    <p>只在 dev server 下用。用 app 的建链代码把合成信号送进 OfflineAudioContext，不开麦克风。</p>
+    <button id="run">测量</button>
+    <div id="svg"></div>
+    <pre id="out"></pre>
+    <script type="module">
+      import { runAll } from './measure.ts';
+      document.getElementById('run').onclick = async () => {
+        document.getElementById('out').textContent = '测量中…';
+        const r = await runAll();
+        window.__measure = r;
+        document.getElementById('svg').innerHTML = r.svg;
+        const { svg: _s, ...rest } = r;
+        document.getElementById('out').textContent = JSON.stringify(rest, (k, v) => (k === 'envelope' ? undefined : v), 2);
+      };
+    </script>
+  </body>
+</html>

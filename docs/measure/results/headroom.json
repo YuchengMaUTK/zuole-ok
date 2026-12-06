@@ -1,0 +1,156 @@
+{
+ "rows": [
+  {
+   "preset": "ktv",
+   "gain": 2,
+   "effect": 0.5,
+   "signal": "vowel",
+   "preLimiterPeakDbfs": -3.9,
+   "postPeakDbfs": -3.9,
+   "limiterErrorDb": -101.4
+  },
+  {
+   "preset": "ktv",
+   "gain": 2,
+   "effect": 0.5,
+   "signal": "vowel-loud",
+   "preLimiterPeakDbfs": -0.6,
+   "postPeakDbfs": -1.2,
+   "limiterErrorDb": -40.7
+  },
+  {
+   "preset": "ktv",
+   "gain": 2,
+   "effect": 1,
+   "signal": "vowel",
+   "preLimiterPeakDbfs": -3.3,
+   "postPeakDbfs": -3.3,
+   "limiterErrorDb": -81.5
+  },
+  {
+   "preset": "ktv",
+   "gain": 2,
+   "effect": 1,
+   "signal": "vowel-loud",
+   "preLimiterPeakDbfs": 0,
+   "postPeakDbfs": -0.9,
+   "limiterErrorDb": -38
+  },
+  {
+   "preset": "ktv",
+   "gain": 4,
+   "effect": 0.5,
+   "signal": "vowel",
+   "preLimiterPeakDbfs": -1.1,
+   "postPeakDbfs": -1.5,
+   "limiterErrorDb": -44.8
+  },
+  {
+   "preset": "ktv",
+   "gain": 4,
+   "effect": 0.5,
+   "signal": "vowel-loud",
+   "preLimiterPeakDbfs": 2.2,
+   "postPeakDbfs": -0.9,
+   "limiterErrorDb": -23.5
+  },
+  {
+   "preset": "ktv",
+   "gain": 4,
+   "effect": 1,
+   "signal": "vowel",
+   "preLimiterPeakDbfs": -0.4,
+   "postPeakDbfs": -1.1,
+   "limiterErrorDb": -41.5
+  },
+  {
+   "preset": "ktv",
+   "gain": 4,
+   "effect": 1,
+   "signal": "vowel-loud",
+   "preLimiterPeakDbfs": 2.8,
+   "postPeakDbfs": -0.9,
+   "limiterErrorDb": -22.1
+  },
+  {
+   "preset": "concert",
+   "gain": 2,
+   "effect": 0.5,
+   "signal": "vowel",
+   "preLimiterPeakDbfs": -5.1,
+   "postPeakDbfs": -5.1,
+   "limiterErrorDb": -119.8
+  },
+  {
+   "preset": "concert",
+   "gain": 2,
+   "effect": 0.5,
+   "signal": "vowel-loud",
+   "preLimiterPeakDbfs": -1.9,
+   "postPeakDbfs": -2.1,
+   "limiterErrorDb": -52.9
+  },
+  {
+   "preset": "concert",
+   "gain": 2,
+   "effect": 1,
+   "signal": "vowel",
+   "preLimiterPeakDbfs": -4.9,
+   "postPeakDbfs": -4.9,
+   "limiterErrorDb": -121.6
+  },
+  {
+   "preset": "concert",
+   "gain": 2,
+   "effect": 1,
+   "signal": "vowel-loud",
+   "preLimiterPeakDbfs": -1.8,
+   "postPeakDbfs": -2,
+   "limiterErrorDb": -52.3
+  },
+  {
+   "preset": "concert",
+   "gain": 4,
+   "effect": 0.5,
+   "signal": "vowel",
+   "preLimiterPeakDbfs": -2.4,
+   "postPeakDbfs": -2.5,
+   "limiterErrorDb": -59.1
+  },
+  {
+   "preset": "concert",
+   "gain": 4,
+   "effect": 0.5,
+   "signal": "vowel-loud",
+   "preLimiterPeakDbfs": 0.8,
+   "postPeakDbfs": -0.9,
+   "limiterErrorDb": -30.4
+  },
+  {
+   "preset": "concert",
+   "gain": 4,
+   "effect": 1,
+   "signal": "vowel",
+   "preLimiterPeakDbfs": -2.2,
+   "postPeakDbfs": -2.3,
+   "limiterErrorDb": -57.7
+  },
+  {
+   "preset": "concert",
+   "gain": 4,
+   "effect": 1,
+   "signal": "vowel-loud",
+   "preLimiterPeakDbfs": 0.9,
+   "postPeakDbfs": -0.9,
+   "limiterErrorDb": -30.9
+  }
+ ],
+ "thd": {
+  "gain1.4-preLimiter": 0.08,
+  "gain1.4-out": 0.08,
+  "gain2-preLimiter": 0.09,
+  "gain2-out": 0.09,
+  "gain4-preLimiter": 0.11,
+  "gain4-out": 0.11
+ }
+}

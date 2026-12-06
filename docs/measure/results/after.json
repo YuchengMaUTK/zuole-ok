@@ -1,0 +1,240 @@
+{
+ "sampleRate": 48000,
+ "micGain": 1.4,
+ "maxMicGain": 4,
+ "effect": 0.5,
+ "effectMax": [
+  {
+   "id": "ktv",
+   "name": "KTV 包厢",
+   "effect": 1,
+   "sends": {
+    "echo": 1,
+    "reverb": 0.8,
+    "feedback": 0.3,
+    "decay": 1.8,
+    "dry": 1
+   },
+   "echoPeak": {
+    "t": 186,
+    "db": 0
+   },
+   "reverb": {
+    "rt60": 1.71,
+    "to60": 1.7
+   },
+   "wetToDryDb": 1,
+   "echoToDryDb": 0.4,
+   "reverbToDryDb": -8.8,
+   "tailDb": 0.9,
+   "totalVsKtvDb": 2.4,
+   "peakDbfs": -4.6
+  },
+  {
+   "id": "concert",
+   "name": "演唱会",
+   "effect": 1,
+   "sends": {
+    "echo": 0.8,
+    "reverb": 1.2,
+    "feedback": 0.35,
+    "decay": 3,
+    "dry": 0.9
+   },
+   "echoPeak": {
+    "t": 286,
+    "db": -1
+   },
+   "reverb": {
+    "rt60": 2.86,
+    "to60": 2.82
+   },
+   "wetToDryDb": -0.6,
+   "echoToDryDb": -3.5,
+   "reverbToDryDb": -3,
+   "tailDb": -1.2,
+   "totalVsKtvDb": 0.8,
+   "peakDbfs": -6.2
+  },
+  {
+   "id": "studio",
+   "name": "录音棚",
+   "effect": 1,
+   "sends": {
+    "echo": 0,
+    "reverb": 0.4,
+    "feedback": 0,
+    "decay": 0.9,
+    "dry": 1
+   },
+   "echoPeak": null,
+   "reverb": {
+    "rt60": 0.86,
+    "to60": 0.86
+   },
+   "wetToDryDb": -18.2,
+   "echoToDryDb": null,
+   "reverbToDryDb": -18.2,
+   "tailDb": -22.6,
+   "totalVsKtvDb": -0.6,
+   "peakDbfs": -5.2
+  },
+  {
+   "id": "natural",
+   "name": "原声",
+   "effect": 1,
+   "sends": {
+    "echo": 0,
+    "reverb": 0.24,
+    "feedback": 0,
+    "decay": 0.5,
+    "dry": 1
+   },
+   "echoPeak": null,
+   "reverb": {
+    "rt60": 0.48,
+    "to60": 0.48
+   },
+   "wetToDryDb": -25.6,
+   "echoToDryDb": null,
+   "reverbToDryDb": -25.6,
+   "tailDb": -34.5,
+   "totalVsKtvDb": 0.1,
+   "peakDbfs": -5.3
+  }
+ ],
+ "pairs": {
+  "ktv-concert": -4.1,
+  "ktv-studio": -6,
+  "ktv-natural": -5,
+  "concert-studio": -6.8,
+  "concert-natural": -5.6,
+  "studio-natural": -12.7
+ },
+ "stable": {
+  "ktv": {
+   "e1": -30.4,
+   "e4": null,
+   "e9": null,
+   "decays": true
+  },
+  "concert": {
+   "e1": -17.8,
+   "e4": -123.5,
+   "e9": null,
+   "decays": true
+  },
+  "studio": {
+   "e1": null,
+   "e4": null,
+   "e9": null,
+   "decays": true
+  },
+  "natural": {
+   "e1": null,
+   "e4": null,
+   "e9": null,
+   "decays": true
+  }
+ },
+ "results": [
+  {
+   "id": "ktv",
+   "name": "KTV 包厢",
+   "effect": 0.5,
+   "sends": {
+    "echo": 0.5,
+    "reverb": 0.4,
+    "feedback": 0.3,
+    "decay": 1.8,
+    "dry": 1
+   },
+   "echoPeak": {
+    "t": 186,
+    "db": -6
+   },
+   "reverb": {
+    "rt60": 1.71,
+    "to60": 1.7
+   },
+   "wetToDryDb": -5,
+   "echoToDryDb": -5.6,
+   "reverbToDryDb": -14.8,
+   "tailDb": -5.2,
+   "totalVsKtvDb": 0,
+   "peakDbfs": -5.2
+  },
+  {
+   "id": "concert",
+   "name": "演唱会",
+   "effect": 0.5,
+   "sends": {
+    "echo": 0.4,
+    "reverb": 0.6,
+    "feedback": 0.35,
+    "decay": 3,
+    "dry": 0.9
+   },
+   "echoPeak": {
+    "t": 286,
+    "db": -7
+   },
+   "reverb": {
+    "rt60": 2.86,
+    "to60": 2.82
+   },
+   "wetToDryDb": -6.6,
+   "echoToDryDb": -9.5,
+   "reverbToDryDb": -9,
+   "tailDb": -7.2,
+   "totalVsKtvDb": -1.1,
+   "peakDbfs": -6.5
+  },
+  {
+   "id": "studio",
+   "name": "录音棚",
+   "effect": 0.5,
+   "sends": {
+    "echo": 0,
+    "reverb": 0.2,
+    "feedback": 0,
+    "decay": 0.9,
+    "dry": 1
+   },
+   "echoPeak": null,
+   "reverb": {
+    "rt60": 0.86,
+    "to60": 0.86
+   },
+   "wetToDryDb": -24.3,
+   "echoToDryDb": null,
+   "reverbToDryDb": -24.3,
+   "tailDb": -28.6,
+   "totalVsKtvDb": -0.6,
+   "peakDbfs": -5.2
+  },
+  {
+   "id": "natural",
+   "name": "原声",
+   "effect": 0.5,
+   "sends": {
+    "echo": 0,
+    "reverb": 0.12,
+    "feedback": 0,
+    "decay": 0.5,
+    "dry": 1
+   },
+   "echoPeak": null,
+   "reverb": {
+    "rt60": 0.48,
+    "to60": 0.48
+   },
+   "wetToDryDb": -31.6,
+   "echoToDryDb": null,
+   "reverbToDryDb": -31.6,
+   "tailDb": -40.5,
+   "totalVsKtvDb": 0,
+   "peakDbfs": -5.3
+  }
+ ]
+}
