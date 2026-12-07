@@ -6,18 +6,18 @@ describe('loopbackRedirectUrl', () => {
     expect(loopbackRedirectUrl('http://127.0.0.1:5288/#/sing/mNKW_JjGnNQ?t=3')).toBe(
       'http://localhost:5288/#/sing/mNKW_JjGnNQ?t=3',
     );
-    expect(loopbackRedirectUrl('http://127.0.0.1:4288/zuole-oki/#/sing/mNKW_JjGnNQ')).toBe(
-      'http://localhost:4288/zuole-oki/#/sing/mNKW_JjGnNQ',
+    expect(loopbackRedirectUrl('http://127.0.0.1:4288/zuole-ok/#/sing/mNKW_JjGnNQ')).toBe(
+      'http://localhost:4288/zuole-ok/#/sing/mNKW_JjGnNQ',
     );
     expect(loopbackRedirectUrl('http://127.0.0.1/')).toBe('http://localhost/');
   });
   it('只有主机名正好是 127.0.0.1 才跳转，其他任何主机都不跳', () => {
     for (const href of [
       'http://localhost:5288/',
-      'http://localhost:4288/zuole-oki/#/sing/mNKW_JjGnNQ',
+      'http://localhost:4288/zuole-ok/#/sing/mNKW_JjGnNQ',
       'https://example.com/',
-      'https://example.com/zuole-oki/#/sing/mNKW_JjGnNQ',
-      'https://zuole-oki.example.github.io/zuole-oki/',
+      'https://example.com/zuole-ok/#/sing/mNKW_JjGnNQ',
+      'https://zuole-ok.example.github.io/zuole-ok/',
       'https://127.0.0.1.example.com/',
       'https://example.com/?next=http://127.0.0.1/',
       'https://example.com/#http://127.0.0.1:5288/',

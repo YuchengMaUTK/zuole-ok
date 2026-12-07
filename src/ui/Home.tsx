@@ -59,7 +59,7 @@ export function Home({ onStart, onContinue }: Props) {
   return (
     <main className="home">
       <h1 className="logo">
-        <span>左了</span>Oki
+        <span>左了</span>OK
       </h1>
       <p className="tagline">左了也要唱</p>
       <form className="search" onSubmit={onSubmit}>
