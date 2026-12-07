@@ -15,7 +15,7 @@ export class ErrorBoundary extends Component<
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('[开唱] 页面出错', error, info.componentStack);
+    console.error('[左了Oki] 页面出错', error, info.componentStack);
   }
 
   render() {

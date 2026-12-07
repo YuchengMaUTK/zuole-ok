@@ -29,7 +29,7 @@ export function Home({ onStart, onContinue }: Props) {
     inputRef.current?.focus();
   }, []);
 
-  /** 已经在唱 → 加进已点；没在唱 → 直接开唱 */
+  /** 已经在唱 → 加进已点；没在唱 → 直接开始唱 */
   function start(videoId: string, startSeconds: number, meta: VideoMeta) {
     if (isSinging(queueStore.get())) {
       queueStore.add({ videoId, ...meta });
@@ -44,7 +44,7 @@ export function Home({ onStart, onContinue }: Props) {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    // 已识别且输入没变 → 回车/按钮直接开唱
+    // 已识别且输入没变 → 回车/按钮直接开始唱
     if (state.kind === 'ready' && state.input === text.trim()) {
       start(state.parsed.videoId, state.parsed.startSeconds, state.meta);
       return;
@@ -59,9 +59,9 @@ export function Home({ onStart, onContinue }: Props) {
   return (
     <main className="home">
       <h1 className="logo">
-        <span>开唱</span>
-        <small>KTV</small>
+        <span>左了</span>Oki
       </h1>
+      <p className="tagline">左了也要唱</p>
       <form className="search" onSubmit={onSubmit}>
         <input
           ref={inputRef}
@@ -70,7 +70,7 @@ export function Home({ onStart, onContinue }: Props) {
           inputMode="url"
           autoComplete="off"
           spellCheck={false}
-          placeholder={singing ? '粘贴 YouTube 链接点歌' : '粘贴 YouTube 链接开唱'}
+          placeholder={singing ? '粘贴 YouTube 链接点歌' : '粘贴 YouTube 链接，开始唱'}
           aria-label="YouTube 链接"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -86,7 +86,7 @@ export function Home({ onStart, onContinue }: Props) {
         />
         <div className="search-actions">
           <button type="submit" className="btn btn-primary" disabled={state.kind === 'loading'}>
-            {state.kind === 'loading' ? '识别中…' : ready ? (singing ? '加入已点' : '开始演唱') : singing ? '点歌' : '开唱'}
+            {state.kind === 'loading' ? '识别中…' : ready ? (singing ? '加入已点' : '开始演唱') : singing ? '点歌' : '开始唱'}
           </button>
         </div>
       </form>
@@ -97,7 +97,7 @@ export function Home({ onStart, onContinue }: Props) {
             <Icon name="play" size={20} />
           </span>
           <span className="continue-text">
-            <span className="continue-label">{queue.current ? '继续唱' : '开唱'}</span>
+            <span className="continue-label">{queue.current ? '继续唱' : '开始唱'}</span>
             <span className="continue-sub">
               {queue.current?.title && (
                 <span className="continue-title" title={queue.current.title}>

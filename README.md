@@ -1,6 +1,10 @@
-# 开唱 KTV
+# 左了Oki
 
-面向中文用户的极简卡拉 OK：粘贴一个 YouTube 卡拉 OK 伴奏视频链接，就能在大屏上开唱，同时用本机麦克风做实时监听（音量、KTV 回声和混响）。
+> 左了也要唱
+
+「左了」是云南话的跑调，「Oki」呼应卡拉 OK。
+
+面向中文用户的极简卡拉 OK：粘贴一个 YouTube 卡拉 OK 伴奏视频链接，就能在大屏上唱，同时用本机麦克风做实时监听（音量、KTV 回声和混响）。
 
 先在 Mac 浏览器里全屏使用（HDMI 接电视）。无后端、无账号、无 key、无任何统计埋点。
 
@@ -38,7 +42,7 @@ npm run preview   # 本地预览生产构建：http://localhost:4288/
 
 ## 怎么用
 
-1. 在首页大输入框里粘贴 YouTube 链接，按回车或点“开唱”。支持：
+1. 在首页大输入框里粘贴 YouTube 链接，按回车或点“开始唱”。支持：
    - `https://www.youtube.com/watch?v=…`（可带 `&t=1m30s`、`&si=…`、`&list=…` 等参数）
    - `https://youtu.be/…`、`https://m.youtube.com/…`、`https://music.youtube.com/…`
    - `https://www.youtube.com/shorts/…`、`https://www.youtube.com/embed/…`
@@ -114,7 +118,7 @@ npm run preview   # 本地预览生产构建：http://localhost:4288/
 | `src/core/session.ts` | 首页 / 演唱页切换：演唱页保持挂载、“继续”回到哪首、显示时接着播 |
 | `src/core/pairs.ts` | 原唱 / 伴奏配对：两个方向存取、按标题猜角色、互换、对齐时间差、带时间差的进度换算 |
 | `src/core/title.ts` | 标题清洗：去掉伴奏版、语言标签等，拆出“歌名 · 歌手” |
-| `src/core/origin.ts` | 127.0.0.1 → localhost 跳转 |
+| `src/core/origin.ts` | 127.0.0.1 → localhost 跳转（只在主机名正好是 `127.0.0.1` 时，其他域名上不跳转） |
 
 ### 人声效果
 

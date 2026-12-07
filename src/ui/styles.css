@@ -214,10 +214,10 @@ select {
   background: radial-gradient(1000px 520px at 50% -10%, rgba(255, 77, 94, 0.12), transparent 70%), var(--bg);
 }
 .logo {
-  margin: 0 0 40px;
+  margin: 0 0 14px;
   font-size: 64px;
   font-weight: 700;
-  letter-spacing: 8px;
+  letter-spacing: 4px;
   line-height: 1;
   color: var(--fg);
 }
@@ -227,12 +227,11 @@ select {
   background-clip: text;
   color: transparent;
 }
-.logo small {
-  font-size: 22px;
-  margin-left: 12px;
+.tagline {
+  margin: 0 0 40px;
+  font-size: var(--fs-lg);
   color: var(--muted);
-  letter-spacing: 4px;
-  font-weight: 600;
+  letter-spacing: 6px;
 }
 .search {
   position: relative;

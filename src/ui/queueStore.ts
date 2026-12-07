@@ -26,7 +26,7 @@ export const queueStore = {
     listeners.add(l);
     return () => listeners.delete(l);
   },
-  /** 加进已点。当前没有歌、或者已经唱完停在画面上时，直接开唱这首。 */
+  /** 加进已点。当前没有歌、或者已经唱完停在画面上时，直接开始唱这首。 */
   add(song: Q.QueueSong): { playedNow: boolean } {
     if (!state.current || state.finished) {
       set(Q.playNow(state, song));
