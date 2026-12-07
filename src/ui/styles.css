@@ -613,6 +613,9 @@ select {
 }
 
 .drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   padding: var(--sp-4);
   display: flex;
   flex-direction: column;
@@ -650,6 +653,17 @@ select {
 .drawer-tip {
   margin: 0;
   font-size: var(--fs-sm);
+  color: var(--fg-2);
+}
+.drawer-privacy {
+  /* 抽屉底部的小链接：内容不满一屏时贴底，满了就跟在最后 */
+  margin-top: auto;
+  padding-top: var(--sp-2);
+  align-self: flex-start;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.drawer-privacy:hover {
   color: var(--fg-2);
 }
 

@@ -17,6 +17,10 @@
 - 我们只处理**本地麦克风**的声音：麦克风 → 增益 → EQ → 压缩 → 干声 + 回声 + 混响 → 软限幅 → 扬声器/耳机。麦克风声音不录音、不上传。
 - 视频作者禁止嵌入的视频（错误码 101/150）不会尝试绕过，只提示“在 YouTube 打开”。
 
+## 隐私
+
+左了OK 不收集任何个人数据；已点、配对和设置只存在你自己浏览器的 localStorage 里；麦克风声音只在本机处理、不录音不上传；视频用 YouTube 官方播放器播放，适用 [Google 隐私政策](https://policies.google.com/privacy) 和 [YouTube 服务条款](https://www.youtube.com/t/terms)。完整说明见 [`public/privacy.html`](public/privacy.html)（演唱页设置抽屉底部的「隐私说明」链接，新标签页打开，不打断演唱）。
+
 ## 启动
 
 需要 Node.js 20+。

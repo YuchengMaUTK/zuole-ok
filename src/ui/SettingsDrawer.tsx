@@ -104,6 +104,14 @@ export function SettingsDrawer({ open, onClose, mic, settings, version, onNudge,
         </div>
         <p className="drawer-tip">{mic.bluetooth ? '正在用蓝牙设备，建议换有线耳机唱' : '建议戴有线耳机唱'}</p>
         <p className="drawer-tip">手持麦或 USB 麦比耳机线控麦效果好</p>
+        <a
+          className="drawer-privacy"
+          href={`${import.meta.env.BASE_URL}privacy.html`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          隐私说明
+        </a>
       </div>
     </aside>
   );
