@@ -134,6 +134,23 @@ export function updateCurrentMeta(s: QueueState, videoId: string, meta: VideoMet
   return { ...s, current: { ...s.current, ...meta, videoId } };
 }
 
+/**
+ * 把正在唱或已点里的某一项换成同一首歌的另一个版本（原唱 ⇄ 伴奏）。
+ * key 不变：已点顺序、“正在唱”都不变，只是播放的 videoId 换了，刷新后也记得是哪个版本。
+ */
+export function switchVersion(s: QueueState, key: string, song: QueueSong): QueueState {
+  const swap = (i: QueueItem): QueueItem => {
+    const { start: _drop, ...rest } = i;
+    return { ...rest, videoId: song.videoId, title: song.title, author: song.author, thumbnailUrl: song.thumbnailUrl };
+  };
+  if (s.current?.key === key) return s.current.videoId === song.videoId ? s : { ...s, current: swap(s.current) };
+  const idx = s.upcoming.findIndex((i) => i.key === key);
+  if (idx < 0 || s.upcoming[idx].videoId === song.videoId) return s;
+  const upcoming = s.upcoming.slice();
+  upcoming[idx] = swap(upcoming[idx]);
+  return { ...s, upcoming };
+}
+
 // ---------- 持久化 ----------
 
 export const QUEUE_STORAGE_KEY = 'ktv.queue.v1';
