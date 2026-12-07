@@ -7,6 +7,7 @@ import { queueStore, useQueue } from './queueStore';
 import { usePairs } from './pairStore';
 import { pairDisplayTitle } from '../core/pairs';
 import { useVideoLookup } from './useVideoLookup';
+import { canReadClipboard, readClipboardText } from '../core/mobile';
 
 interface Props {
   onStart: (videoId: string, start: number, meta: VideoMeta) => void;
@@ -18,6 +19,7 @@ export function Home({ onStart, onContinue }: Props) {
   const [text, setText] = useState('');
   const { state, recognize, reset } = useVideoLookup();
   const [added, setAdded] = useState<string | null>(null);
+  const [canPaste] = useState(() => canReadClipboard(navigator, window.isSecureContext));
   const inputRef = useRef<HTMLInputElement>(null);
   const queue = useQueue();
   const pairs = usePairs();
@@ -56,6 +58,15 @@ export function Home({ onStart, onContinue }: Props) {
 
   const ready = state.kind === 'ready' && state.input === text.trim() ? state : null;
 
+  /** “粘贴”按钮：读剪贴板并识别；不支持或用户拒绝就安静地把光标放进输入框 */
+  async function paste() {
+    const pasted = await readClipboardText(navigator);
+    if (!pasted) return inputRef.current?.focus();
+    setText(pasted);
+    setAdded(null);
+    void recognize(pasted);
+  }
+
   return (
     <main className="home">
       <h1 className="logo">
@@ -68,6 +79,7 @@ export function Home({ onStart, onContinue }: Props) {
           className="search-input"
           type="text"
           inputMode="url"
+          enterKeyHint="go"
           autoComplete="off"
           spellCheck={false}
           placeholder={singing ? '粘贴 YouTube 链接点歌' : '粘贴 YouTube 链接，开始唱'}
@@ -85,6 +97,12 @@ export function Home({ onStart, onContinue }: Props) {
           }}
         />
         <div className="search-actions">
+          {canPaste && (
+            <button type="button" className="btn home-paste" onClick={() => void paste()} data-testid="paste">
+              <Icon name="paste" size={18} />
+              粘贴
+            </button>
+          )}
           <button type="submit" className="btn btn-primary" disabled={state.kind === 'loading'}>
             {state.kind === 'loading' ? '识别中…' : ready ? (singing ? '加入已点' : '开始演唱') : singing ? '点歌' : '开始唱'}
           </button>

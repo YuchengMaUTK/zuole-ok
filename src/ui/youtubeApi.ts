@@ -29,6 +29,8 @@ export interface YTPlayerOptions {
     onReady?: (e: { target: YTPlayer }) => void;
     onStateChange?: (e: { data: number; target: YTPlayer }) => void;
     onError?: (e: { data: number; target: YTPlayer }) => void;
+    /** 浏览器拦下了自动播放或脚本播放（https://developers.google.com/youtube/iframe_api_reference#onAutoplayBlocked） */
+    onAutoplayBlocked?: (e: { target: YTPlayer }) => void;
   };
 }
 

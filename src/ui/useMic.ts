@@ -3,12 +3,13 @@ import { createBrowserMixer, type MicMixer } from '../core/mixer';
 import { describeLatency, defaultOutputLabel, listAudioInputs, looksLikeBluetooth, micErrorMessage, type AudioDeviceInfo } from '../core/devices';
 import type { MixerSettings } from '../core/settings';
 import type { PresetId } from '../core/presets';
+import { isMobileDevice } from '../core/mobile';
 
 export const micSupported =
   typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof AudioContext !== 'undefined';
 
-/** 第一次开麦时的轻提示显示多久 */
-const TIP_MS = 4000;
+/** 第一次开麦时的轻提示显示多久（手机上的提示长一点，多停一会儿） */
+const TIP_MS = isMobileDevice(typeof navigator !== 'undefined' ? navigator : undefined) ? 6500 : 4000;
 
 export interface MicState {
   supported: boolean;

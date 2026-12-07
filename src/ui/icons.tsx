@@ -62,6 +62,21 @@ const paths = {
       <path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13" />
     </>
   ),
+  mixer: (
+    <>
+      <path d="M6 4v16M12 4v16M18 4v16" />
+      <circle cx="6" cy="14" r="2.2" fill="currentColor" />
+      <circle cx="12" cy="8" r="2.2" fill="currentColor" />
+      <circle cx="18" cy="15.5" r="2.2" fill="currentColor" />
+    </>
+  ),
+  paste: (
+    <>
+      <rect x="6" y="5" width="12" height="16" rx="2" />
+      <path d="M9 5V3.5h6V5M9.5 11h5M9.5 15h5" />
+    </>
+  ),
+  chevronUp: <path d="m6 15 6-6 6 6" />,
   link: <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />,
 } as const;
 

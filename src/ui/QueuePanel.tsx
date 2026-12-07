@@ -6,6 +6,7 @@ import { usePairs } from './pairStore';
 import { Icon } from './icons';
 import { queueStore } from './queueStore';
 import { useVideoLookup } from './useVideoLookup';
+import { readClipboardText } from '../core/mobile';
 
 export interface NoticeInput {
   kind: 'info' | 'error';
@@ -25,11 +26,14 @@ export function QueueAdder({
   pairing = false,
   onPair,
   onCancelPair,
+  canPaste = false,
 }: {
   onNotice: (n: NoticeInput | null) => void;
   pairing?: boolean;
   onPair?: (videoId: string, meta: Meta) => void;
   onCancelPair?: () => void;
+  /** 浏览器支持 clipboard.readText 时，手机上在输入框旁边放一个“粘贴”按钮 */
+  canPaste?: boolean;
 }) {
   const [text, setText] = useState('');
   const { state, recognize, reset } = useVideoLookup();
@@ -66,6 +70,16 @@ export function QueueAdder({
     else onNotice({ kind: 'info', text: `${displayTitle(r.meta.title)}，按回车点歌`, sticky: true });
   }
 
+  /** “粘贴”按钮：读剪贴板，识别完直接点歌（读不到 / 被拒绝就什么都不做） */
+  async function pasteFromClipboard() {
+    const pasted = await readClipboardText(navigator);
+    if (!pasted) return inputRef.current?.focus();
+    setText(pasted);
+    // run 会对比输入框里的内容，等 React 把 value 写进去
+    if (inputRef.current) inputRef.current.value = pasted;
+    void run(pasted, true);
+  }
+
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (ready) return add(ready.parsed.videoId, ready.meta);
@@ -80,13 +94,14 @@ export function QueueAdder({
   }, [errorMessage, onNotice]);
 
   return (
-    <form className={`adder${pairing ? ' is-pairing' : ''}`} onSubmit={onSubmit} role="search">
+    <form className={`adder${pairing ? ' is-pairing' : ''}${canPaste ? ' has-paste' : ''}`} onSubmit={onSubmit} role="search">
       <Icon name="link" size={16} className="adder-icon" />
       <input
         ref={inputRef}
         className="adder-input"
         type="text"
         inputMode="url"
+        enterKeyHint="go"
         autoComplete="off"
         spellCheck={false}
         placeholder={pairing ? '粘贴另一个版本的链接' : '粘贴链接点歌'}
@@ -109,6 +124,11 @@ export function QueueAdder({
           }
         }}
       />
+      {canPaste && (
+        <button type="button" className="adder-paste" onClick={() => void pasteFromClipboard()} title="粘贴" aria-label="粘贴链接">
+          <Icon name="paste" size={18} />
+        </button>
+      )}
       {pairing && (
         <button type="button" className="adder-cancel" onClick={onCancelPair} title="取消配对" aria-label="取消配对">
           <Icon name="close" size={14} />

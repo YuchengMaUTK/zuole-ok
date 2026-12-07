@@ -1061,3 +1061,562 @@ select {
 .link-btn:hover {
   color: var(--fg);
 }
+
+/* ======================================================================
+   手机 / 平板 / 折叠屏。按实际视口大小（宽、高、横竖）切换，不看设备型号。
+   条件和 src/core/mobile.ts 的 layoutFor 一致（mobileCss.test.ts 会检查）。
+   桌面（> 1024px 宽）不受下面任何规则影响。
+   ====================================================================== */
+
+/* 只在窄屏出现的东西，桌面默认不显示 */
+.tool-mic,
+.tool-mixer,
+.icon-caption,
+.adder-paste,
+.home-paste {
+  display: none;
+}
+
+/* 调音面板（伴奏 / 人声 / 音效）：和已点、设置共用侧栏 / 底部面板的位置 */
+.mixer {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--side-w);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform 0.25s var(--ease), visibility 0.25s;
+}
+.mixer.is-open {
+  transform: none;
+  visibility: visible;
+}
+.mixer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.mixer-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mixer .ktv-slider {
+  gap: var(--sp-3);
+  font-size: var(--fs-md);
+  color: var(--fg);
+}
+.mixer .ktv-slider-label {
+  display: inline;
+  flex-shrink: 0;
+  width: 3em;
+}
+.mixer .ktv-slider input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: 44px;
+}
+.mixer .ktv-slider input[type='range']::-webkit-slider-thumb {
+  width: 22px;
+  height: 22px;
+  margin-top: -9px;
+}
+.mixer .ktv-slider input[type='range']::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+}
+.mixer-row.is-locked .ktv-slider {
+  cursor: default;
+}
+.mixer-row.is-locked .ktv-slider input[type='range'] {
+  opacity: 0.35;
+  cursor: default;
+}
+.mixer-hint {
+  padding-left: calc(3em + var(--sp-3));
+  font-size: var(--fs-sm);
+  color: var(--fg-2);
+}
+.mixer-preset {
+  align-self: flex-start;
+  min-height: 44px;
+}
+
+/* 自动播放被拦下：控制条里一个大的“点一下继续”（不叠在播放器上） */
+.continue-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: 100%;
+  height: 44px;
+  padding: 0 var(--sp-5) 0 var(--sp-4);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: toast-in 0.2s var(--ease);
+}
+.continue-btn:hover {
+  background: var(--accent-2);
+}
+
+/* 点歌输入框旁边的“粘贴”按钮（只在手机上显示） */
+.adder-paste {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--fg-2);
+  cursor: pointer;
+}
+
+/* 横屏收起控制条后，右下角黑边里的小按钮（在播放器框外面） */
+.bar-reveal {
+  position: absolute;
+  right: 2px;
+  bottom: max(6px, env(safe-area-inset-bottom));
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+/* 平板 / 横屏手机 / iOS：三个滑杆收进“调音”面板 */
+@media (max-width: 1024px) {
+  .bar-slider {
+    display: none;
+  }
+  .tool-mixer {
+    display: inline-grid;
+  }
+}
+.is-volume-locked .bar-slider {
+  display: none;
+}
+.is-volume-locked .tool-mixer {
+  display: inline-grid;
+}
+
+/* 触屏：点击区域至少 44×44 */
+@media (pointer: coarse) {
+  .icon-btn,
+  .icon-btn-sm,
+  .icon-btn-xs {
+    width: 44px;
+    height: 44px;
+  }
+  .version-btn {
+    height: 44px;
+  }
+  .version-seg {
+    line-height: 38px;
+    padding: 0 12px;
+  }
+  .adder-input {
+    height: 44px;
+    font-size: 16px;
+  }
+  .align-btn,
+  .drawer-field select,
+  .link-btn,
+  .version-tag {
+    min-height: 44px;
+  }
+  .version-tag {
+    padding: 0 12px;
+  }
+  .ktv-slider input[type='range'] {
+    height: 44px;
+  }
+}
+
+/* 已点：触屏上没有悬停，置顶 / 上移 / 下移 / 删除直接显示在标题下面（拖动排序只支持鼠标） */
+@media (hover: none), (max-width: 768px) {
+  .queue-item {
+    flex-wrap: wrap;
+    row-gap: var(--sp-1);
+    align-items: flex-start;
+    cursor: default;
+  }
+  .queue-thumb {
+    width: 72px;
+  }
+  .queue-actions {
+    position: static;
+    flex-basis: 100%;
+    transform: none;
+    justify-content: flex-end;
+    gap: var(--sp-1);
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .queue-actions .icon-btn {
+    width: 44px;
+    height: 44px;
+    background: var(--surface-2);
+  }
+  .queue-item:hover .queue-info,
+  .queue-item:focus-within .queue-info {
+    padding-right: 0;
+  }
+  .queue-item:hover {
+    background: none;
+  }
+}
+
+/* ---------- 竖屏手机（含折叠屏外屏、内屏竖着用）：视频在上，下面是控制条，底部工具栏 ---------- */
+@media (max-width: 768px) and (orientation: portrait) {
+  .sing {
+    height: 100vh;
+    height: 100dvh;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+    grid-template-areas: 'player' 'now' 'transport' 'adder' 'sheet' 'nav';
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .stage,
+  .bar {
+    display: contents;
+  }
+  .player-area {
+    grid-area: player;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+  }
+  /* 已点 / 设置 / 调音：在视频下方的区域里从底部弹出，不盖住播放器 */
+  .side,
+  .side.is-open {
+    grid-area: sheet;
+    width: auto;
+    border-left: 0;
+    background: var(--bg);
+    transition: none;
+  }
+  .queue,
+  .drawer,
+  .mixer {
+    inset: 0;
+    width: auto;
+    border-top: 1px solid var(--line-strong);
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    opacity: 1;
+    transform: translateY(100%);
+    visibility: hidden;
+    transition: transform 0.25s var(--ease), visibility 0.25s;
+  }
+  .queue.is-open,
+  .drawer.is-open,
+  .mixer.is-open {
+    transform: none;
+    visibility: visible;
+  }
+  .side-head {
+    height: 48px;
+  }
+
+  .bar-now {
+    grid-area: now;
+    min-height: 56px;
+    padding: var(--sp-2) var(--sp-4) 0;
+  }
+  .now-title {
+    white-space: nowrap;
+  }
+  .bar-transport {
+    grid-area: transport;
+    gap: var(--sp-2);
+    padding: var(--sp-1) var(--sp-3);
+  }
+  .version-btn {
+    margin-left: auto;
+  }
+  .adder {
+    grid-area: adder;
+    flex: none;
+    min-width: 0;
+    margin: var(--sp-1) var(--sp-4) var(--sp-3);
+  }
+  .bar-mix,
+  .tool-fs {
+    display: none;
+  }
+  .bar-tools {
+    grid-area: nav;
+    justify-content: space-around;
+    gap: 0;
+    padding: var(--sp-1) var(--sp-2) calc(var(--sp-1) + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+  }
+  .tool-mic {
+    display: inline-grid;
+  }
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .bar-tools .icon-btn {
+    width: 60px;
+    height: 52px;
+    align-content: center;
+    gap: 3px;
+  }
+  .bar-tools .icon-caption {
+    display: block;
+    font-size: 11px;
+    line-height: 1;
+  }
+  .bar-tools .badge {
+    top: 2px;
+    right: 10px;
+  }
+  .version-btn {
+    height: 44px;
+  }
+  .version-seg {
+    line-height: 38px;
+    padding: 0 14px;
+    font-size: var(--fs-sm);
+  }
+  /* 16px 以下 iOS 聚焦输入框会自动放大页面 */
+  .adder-input {
+    height: 44px;
+    font-size: 16px;
+  }
+  .adder.has-paste .adder-input {
+    padding-right: 48px;
+  }
+  .adder-paste {
+    display: inline-grid;
+  }
+  .adder.has-paste.is-pairing .adder-input {
+    padding-right: 84px;
+  }
+  .adder.has-paste .adder-cancel {
+    right: 44px;
+  }
+  .queue-list,
+  .drawer-body,
+  .mixer-body {
+    padding-bottom: calc(var(--sp-3) + env(safe-area-inset-bottom));
+  }
+  .continue-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* 矮的竖屏（iPhone SE、折叠屏外屏）：面板展开时盖住底部工具栏，多留点高度给列表；视频和播放控制始终露出来 */
+@media (max-width: 768px) and (orientation: portrait) and (max-height: 720px) {
+  .side.is-open {
+    grid-row: 5 / -1;
+    z-index: 1;
+  }
+  .bar-now {
+    min-height: 48px;
+    padding-top: var(--sp-1);
+  }
+}
+
+/* 宽一点的竖屏（折叠屏内屏竖着用，接近方形）：播放控制和点歌框并成一行，视频更大，下面放得下已点 */
+@media (max-width: 768px) and (orientation: portrait) and (min-width: 560px) {
+  .sing {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+    grid-template-areas: 'player player' 'now now' 'transport adder' 'sheet sheet' 'nav nav';
+  }
+  .version-btn {
+    margin-left: var(--sp-1);
+  }
+  .adder {
+    align-self: center;
+    margin: var(--sp-1) var(--sp-4) var(--sp-1) var(--sp-2);
+  }
+  .side.is-open {
+    grid-row: auto;
+  }
+}
+
+/* ---------- 横屏手机（含折叠屏外屏横着用）：视频尽量大，控制条一行，可自动收起 ---------- */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root {
+    --side-w: min(300px, 40vw);
+  }
+  .sing {
+    height: 100vh;
+    height: 100dvh;
+    padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    overflow: hidden;
+  }
+  /* 播放器按 16:9 放在中间，左右至少留 48px 黑边：点黑边让控制条出来 / 收起（不在播放器上叠任何东西） */
+  .player-area {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 48px;
+    container-type: size;
+  }
+  .player {
+    flex: none;
+    width: min(100cqw, 100cqh * 16 / 9);
+    height: auto;
+    aspect-ratio: 16 / 9;
+  }
+  .bar {
+    height: 56px;
+    gap: var(--sp-2);
+    padding: 0 var(--sp-2) env(safe-area-inset-bottom);
+    box-sizing: content-box;
+  }
+  .bar-group {
+    gap: 0;
+  }
+  .bar-now {
+    min-width: 0;
+  }
+  .now-title {
+    font-size: var(--fs-sm);
+  }
+  .adder {
+    flex: 0 1 200px;
+    min-width: 110px;
+  }
+  .bar-mix {
+    display: none;
+  }
+  .tool-mic {
+    display: inline-grid;
+  }
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .version-btn {
+    height: 44px;
+  }
+  .version-seg {
+    line-height: 38px;
+  }
+  .adder-input {
+    height: 44px;
+    font-size: 16px;
+  }
+  .continue-btn {
+    padding: 0 var(--sp-4) 0 var(--sp-3);
+  }
+}
+
+/* 窄的横屏（折叠屏外屏横着用、iPhone SE 横屏）：一行放不下歌名，平时只留按钮和点歌框；
+   有提示或“点一下继续”时它们让出点歌框的位置（配对中点歌框优先） */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 760px) {
+  .bar-now:not(:has(.toast, .continue-btn)) {
+    display: none;
+  }
+  .bar:has(.bar-now .toast, .bar-now .continue-btn):not(:has(.adder.is-pairing)) .adder {
+    display: none;
+  }
+  .bar:has(.adder.is-pairing) .bar-now {
+    display: none;
+  }
+  .adder {
+    flex: 1 1 auto;
+  }
+}
+
+/* ---------- 首页：手机上输入框和按钮大一点，按钮放到输入框下面，多一个“粘贴” ---------- */
+@media (max-width: 768px), (max-height: 500px) {
+  .home {
+    padding: calc(14vh + env(safe-area-inset-top)) calc(var(--sp-4) + env(safe-area-inset-right))
+      calc(var(--sp-5) + env(safe-area-inset-bottom)) calc(var(--sp-4) + env(safe-area-inset-left));
+  }
+  .logo {
+    font-size: 52px;
+  }
+  .tagline {
+    margin-bottom: 28px;
+    letter-spacing: 4px;
+  }
+  .search-input {
+    height: 56px;
+    padding: 0 var(--sp-5);
+  }
+  .search-actions {
+    position: static;
+    display: flex;
+    gap: var(--sp-2);
+    margin-top: var(--sp-3);
+  }
+  .search-actions .btn {
+    flex: 1;
+    height: 52px;
+    min-width: 0;
+  }
+  .home-paste {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .card {
+    flex-direction: column;
+  }
+  .card-thumb {
+    width: 100%;
+  }
+  .card-actions .btn {
+    flex: 1;
+    height: 48px;
+  }
+  .card .kbd {
+    display: none;
+  }
+  .continue-entry {
+    width: 100%;
+    min-height: 56px;
+  }
+  .continue-title {
+    max-width: none;
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .home {
+    padding-top: calc(6vh + env(safe-area-inset-top));
+  }
+  .logo {
+    font-size: 40px;
+  }
+  .tagline {
+    margin-bottom: var(--sp-4);
+  }
+}
