@@ -4,6 +4,8 @@ import { isSinging, upcomingCount } from '../core/queue';
 import { Icon } from './icons';
 import { displayTitle } from '../core/title';
 import { queueStore, useQueue } from './queueStore';
+import { usePairs } from './pairStore';
+import { pairDisplayTitle } from '../core/pairs';
 import { useVideoLookup } from './useVideoLookup';
 
 interface Props {
@@ -18,6 +20,7 @@ export function Home({ onStart, onContinue }: Props) {
   const [added, setAdded] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const queue = useQueue();
+  const pairs = usePairs();
   const singing = isSinging(queue);
   const count = upcomingCount(queue);
   const showContinue = !!queue.current || count > 0;
@@ -98,7 +101,7 @@ export function Home({ onStart, onContinue }: Props) {
             <span className="continue-sub">
               {queue.current?.title && (
                 <span className="continue-title" title={queue.current.title}>
-                  {displayTitle(queue.current.title)}
+                  {pairDisplayTitle(pairs, queue.current.videoId, queue.current.title)}
                 </span>
               )}
               {count > 0 && <span className="continue-count">已点 {count} 首</span>}

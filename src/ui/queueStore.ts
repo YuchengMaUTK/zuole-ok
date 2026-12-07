@@ -56,6 +56,7 @@ export const queueStore = {
     set(r.state);
     return r;
   },
+  switchVersion: (key: string, song: Q.QueueSong) => set(Q.switchVersion(state, key, song)),
   markPlaying: () => set(Q.markPlaying(state)),
   updateCurrentMeta: (videoId: string, meta: VideoMeta) => set(Q.updateCurrentMeta(state, videoId, meta)),
 };

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { canonicalWatchUrl, fetchVideoMeta, playerErrorMessage } from '../core/youtube';
 import { peekNext } from '../core/queue';
 import { visibilityAction } from '../core/session';
-import { displayTitle } from '../core/title';
+import { getPair, guessRoles, mapTime, pairDisplayTitle, roleLabel, otherRole } from '../core/pairs';
 import { isIpHost } from '../core/origin';
 import { getPreset } from '../core/presets';
 import { PROGRESS_SAVE_MS, clearProgress, loadProgress, resumeStart, saveProgress } from '../core/progress';
@@ -13,6 +13,7 @@ import { queueStore, useQueue } from './queueStore';
 import { QueueAdder, QueueList, type NoticeInput } from './QueuePanel';
 import { SettingsDrawer } from './SettingsDrawer';
 import { useMic } from './useMic';
+import { pairStore, usePairs } from './pairStore';
 import { Icon, type IconName } from './icons';
 
 interface Props {
@@ -22,6 +23,7 @@ interface Props {
 }
 
 const EMPTY_MSG = '已点列表空了，粘贴链接继续点歌';
+const PAIR_MSG = '粘贴这首歌的原唱或伴奏链接';
 const NOTICE_MS = 5000;
 const ERROR_NOTICE_MS = 9000;
 
@@ -144,6 +146,12 @@ export function Sing({ active, onHome }: Props) {
   const noticeSeq = useRef(0);
 
   const hasNext = queue.upcoming.length > 0;
+  const pairs = usePairs();
+  const pair = getPair(pairs, current.videoId);
+  const [pairing, setPairing] = useState(false);
+  /** 这首歌里最近一次切换版本（报错时换回去；调对齐时据此让当前视频跟着挪） */
+  const switchRef = useRef<{ key: string; fromVideoId: string; fromTime: number } | null>(null);
+  const nudgeSeekRef = useRef<{ target: number; at: number } | null>(null);
 
   useEffect(() => saveSettings(settings), [settings]);
 
@@ -154,6 +162,10 @@ export function Sing({ active, onHome }: Props) {
   // 提示几秒后自动消失；“已点空了”在重新点了歌之后消失
   useEffect(() => {
     if (!notice) return;
+    if (notice.text === PAIR_MSG) {
+      if (!pairing) setNotice(null);
+      return;
+    }
     if (notice.text === EMPTY_MSG) {
       if (hasNext) setNotice(null);
       return;
@@ -161,7 +173,7 @@ export function Sing({ active, onHome }: Props) {
     if (notice.sticky) return;
     const id = window.setTimeout(() => setNotice(null), notice.kind === 'error' ? ERROR_NOTICE_MS : NOTICE_MS);
     return () => window.clearTimeout(id);
-  }, [notice, hasNext]);
+  }, [notice, hasNext, pairing]);
 
   useEffect(() => {
     if (mic.error) notify({ kind: 'error', text: mic.error });
@@ -194,6 +206,7 @@ export function Sing({ active, onHome }: Props) {
     const start = cur.start ?? 0;
     loadedRef.current = { key: cur.key, videoId: cur.videoId, start };
     endedKeyRef.current = null;
+    switchRef.current = null;
     saveProgress({ videoId: cur.videoId, seconds: start });
     setTime({ current: start, duration: 0 });
     p.loadVideoById({ videoId: cur.videoId, startSeconds: start });
@@ -201,7 +214,89 @@ export function Sing({ active, onHome }: Props) {
 
   useEffect(() => {
     syncPlayer();
+    setPairing(false);
   }, [current.key, syncPlayer]);
+
+  /**
+   * 原唱 ⇄ 伴奏：带着当前进度（按这一对的时间差换算）换到另一个视频。
+   * 用同一个播放器的 loadVideoById，不重建播放器、不碰麦克风；暂停中切换就只 cue 不自动播。
+   */
+  const switchVersion = useCallback((toVideoId?: string) => {
+    const p = playerRef.current;
+    const cur = queueStore.get().current;
+    if (!cur) return false;
+    const map = pairStore.get();
+    const from = getPair(map, cur.videoId);
+    if (!from || (toVideoId && from.partner !== toVideoId)) return false;
+    const to = map[from.partner];
+    const now = p && typeof p.getCurrentTime === 'function' ? p.getCurrentTime() || 0 : loadProgress()?.seconds ?? 0;
+    const paused = p?.getPlayerState() === PlayerState.PAUSED || p?.getPlayerState() === PlayerState.CUED;
+    const target = mapTime(now, from.role, from.offset);
+    switchRef.current = { key: cur.key, fromVideoId: cur.videoId, fromTime: now };
+    loadedRef.current = { key: cur.key, videoId: from.partner, start: mapTime(loadedRef.current.start, from.role, from.offset) };
+    endedKeyRef.current = null;
+    queueStore.switchVersion(cur.key, {
+      videoId: from.partner,
+      title: to.title || cur.title,
+      author: '',
+      thumbnailUrl: `https://i.ytimg.com/vi/${from.partner}/hqdefault.jpg`,
+    });
+    saveProgress({ videoId: from.partner, seconds: target });
+    setTime((t) => ({ current: target, duration: t.duration }));
+    if (import.meta.env.DEV) console.info('[ktv] 切换', roleLabel(from.role), '→', roleLabel(to.role), { from: now, to: target, offset: from.offset });
+    if (p) {
+      if (paused) p.cueVideoById({ videoId: from.partner, startSeconds: target });
+      else p.loadVideoById({ videoId: from.partner, startSeconds: target });
+    }
+    return true;
+  }, []);
+
+  /** 粘贴了另一个版本：猜谁是原唱、谁是伴奏，存好配对，然后切过去 */
+  const onPair = useCallback(
+    (videoId: string, meta: { title: string }) => {
+      const cur = queueStore.get().current;
+      if (!cur) return;
+      if (videoId === cur.videoId) {
+        notify({ kind: 'error', text: '这就是正在唱的这个版本，请粘贴另一个版本的链接' });
+        return;
+      }
+      const roles = guessRoles(cur.title, meta.title);
+      pairStore.pair({ videoId: cur.videoId, title: cur.title, role: roles.current }, { videoId, title: meta.title });
+      setPairing(false);
+      switchVersion(videoId);
+      notify({ kind: 'info', text: `已配对：${roleLabel(roles.pasted)}（认反了在设置里互换）` });
+    },
+    [notify, switchVersion],
+  );
+
+  const onVersionButton = useCallback(() => {
+    if (switchVersion()) return;
+    setPairing(!pairing);
+    notify(pairing ? null : { kind: 'info', text: PAIR_MSG, sticky: true });
+  }, [notify, switchVersion, pairing]);
+
+  const cancelPairing = useCallback(() => {
+    setPairing(false);
+    notify(null);
+  }, [notify]);
+
+  /** 设置里的“对齐”微调：存下新的时间差；刚切换过的话当前视频也跟着挪，马上能听出对没对上 */
+  const nudgeOffset = useCallback((delta: number) => {
+    const cur = queueStore.get().current;
+    const e = cur && getPair(pairStore.get(), cur.videoId);
+    if (!cur || !e) return;
+    pairStore.setOffset(cur.videoId, e.offset + delta);
+    const applied = (getPair(pairStore.get(), cur.videoId)?.offset ?? e.offset) - e.offset;
+    const p = playerRef.current;
+    if (!applied || !p || switchRef.current?.key !== cur.key) return;
+    // 连按时播放器的 getCurrentTime 还没跟上上一次 seek，以上一次的目标为准
+    const last = nudgeSeekRef.current;
+    const playingNow = p.getPlayerState() === PlayerState.PLAYING;
+    const t = last && Date.now() - last.at < 1500 ? last.target + (playingNow ? (Date.now() - last.at) / 1000 : 0) : p.getCurrentTime() || 0;
+    const target = Math.max(0, e.role === 'original' ? t + applied : t - applied);
+    nudgeSeekRef.current = { target, at: Date.now() };
+    p.seekTo(target, true);
+  }, []);
 
   /** 切到下一首；已点为空时停在当前画面并提示 */
   const goNext = useCallback(() => {
@@ -224,6 +319,15 @@ export function Sing({ active, onHome }: Props) {
       // 错误码等技术信息只写 console
       console.warn('[ktv] YouTube 播放器错误码', code, cur?.videoId, isIpHost(location.hostname) ? '（当前用 IP 打开，部分视频只允许从 localhost 嵌入）' : '');
       if (!cur || cur.key !== failedKey) return;
+      // 刚切到的另一个版本放不了：换回原来那个版本接着唱，不跳歌
+      const sw = switchRef.current;
+      if (sw && sw.key === failedKey && sw.fromVideoId !== cur.videoId && getPair(pairStore.get(), cur.videoId)?.partner === sw.fromVideoId) {
+        const role = getPair(pairStore.get(), cur.videoId)!.role;
+        switchVersion(sw.fromVideoId);
+        switchRef.current = null;
+        notify({ kind: 'error', text: `这个${roleLabel(role)}版本不能在这里播放，已换回${roleLabel(otherRole(role))}` });
+        return;
+      }
       const base = playerErrorMessage(code);
       const href = canonicalWatchUrl(cur.videoId);
       const hadNext = !!peekNext(queueStore.get());
@@ -234,7 +338,7 @@ export function Sing({ active, onHome }: Props) {
           : { kind: 'error', text: `${base}，换一首试试吧`, href, sticky: true, forKey: failedKey },
       );
     },
-    [notify],
+    [notify, switchVersion],
   );
 
   const handlersRef = useRef({ onEnded, onPlayerError, syncPlayer });
@@ -407,7 +511,16 @@ export function Sing({ active, onHome }: Props) {
         </div>
         <div className={`side${queueOpen || showSettings ? ' is-open' : ''}`}>
           <QueueList queue={queue} open={queueOpen} onClose={() => setShowQueue(false)} />
-          <SettingsDrawer open={showSettings} onClose={() => setShowSettings(false)} mic={mic} settings={settings} />
+          <SettingsDrawer
+            open={showSettings}
+            onClose={() => setShowSettings(false)}
+            mic={mic}
+            settings={settings}
+            version={pair ? { role: pair.role, offset: pair.offset } : null}
+            onNudge={nudgeOffset}
+            onSwap={() => pairStore.swap(current.videoId)}
+            onUnpair={() => pairStore.unpair(current.videoId)}
+          />
         </div>
       </div>
 
@@ -416,6 +529,18 @@ export function Sing({ active, onHome }: Props) {
           <IconButton icon={playing ? 'pause' : 'play'} label={playing ? '暂停' : '播放'} onClick={togglePlay} className="icon-btn-lg" />
           <IconButton icon="restart" label="重唱" onClick={restart} />
           <IconButton icon="skip" label={hasNext ? '切歌' : '切歌（已点列表空了）'} onClick={skip} />
+          <button
+            type="button"
+            className={`version-btn${pair ? ` is-${pair.role}` : ''}${pairing ? ' is-pairing' : ''}`}
+            onClick={onVersionButton}
+            title={pair ? `切到${roleLabel(otherRole(pair.role))}` : pairing ? '取消配对' : '原唱 / 伴奏：粘贴另一个版本的链接来配对'}
+            aria-label={pair ? `原唱 / 伴奏，现在是${roleLabel(pair.role)}，点一下切到${roleLabel(otherRole(pair.role))}` : '原唱 / 伴奏：配对另一个版本'}
+            aria-pressed={pairing || undefined}
+            data-testid="version-btn"
+          >
+            <span className="version-seg version-seg-original">原唱</span>
+            <span className="version-seg version-seg-accompaniment">伴奏</span>
+          </button>
         </div>
 
         <div className="bar-now">
@@ -435,9 +560,14 @@ export function Sing({ active, onHome }: Props) {
           ) : (
             <>
               <div className="now-title" title={current.title}>
-                {displayTitle(current.title) || '\u00a0'}
+                {pairDisplayTitle(pairs, current.videoId, current.title) || '\u00a0'}
               </div>
               <div className="now-sub" data-testid="player-status" data-state={state ?? ''}>
+                {pair && (
+                  <span className={`now-version is-${pair.role}`} data-testid="now-version">
+                    {roleLabel(pair.role)}
+                  </span>
+                )}
                 <span className="now-time">
                   {formatTime(time.current)} / {formatTime(time.duration)}
                 </span>
@@ -446,7 +576,7 @@ export function Sing({ active, onHome }: Props) {
           )}
         </div>
 
-        <QueueAdder onNotice={notify} />
+        <QueueAdder onNotice={notify} pairing={pairing} onPair={onPair} onCancelPair={cancelPairing} />
 
         <div className="bar-group bar-mix">
           <IconButton
