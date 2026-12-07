@@ -9,12 +9,15 @@ import {
   savePairs,
   setOffset,
   setPair,
+  setVersionVolume,
   swapRoles,
+  versionVolume,
   unpair,
   type PairMap,
 } from './pairs';
 import { EMPTY_QUEUE, deserializeQueue, enqueue, serializeQueue, switchVersion, type QueueSong } from './queue';
 import { loadProgress, resumeStart, saveProgress } from './progress';
+import { volumeRampSteps } from './volumeRamp';
 
 const ACC = 'QIjpD4UPALs';
 const ORI = 'JdDPVmfETy8';
@@ -143,5 +146,81 @@ describe('刷新后记住当前是原唱还是伴奏', () => {
     q = switchVersion(q, key, song(ORI, ORI_TITLE));
     expect(q.upcoming[0]).toMatchObject({ key, videoId: ORI });
     expect(q.current!.videoId).toBe('abcdefghijk');
+  });
+});
+
+describe('原唱、伴奏各记一个音量', () => {
+  const DEFAULT = 80;
+
+  it('在原唱上调只存给原唱，伴奏还是自己的', () => {
+    let map = setVersionVolume(paired(), ACC, 60);
+    map = setVersionVolume(map, ORI, 35);
+    expect(versionVolume(map, ACC, DEFAULT)).toBe(60);
+    expect(versionVolume(map, ORI, DEFAULT)).toBe(35);
+    // 再调原唱，伴奏不变
+    map = setVersionVolume(map, ORI, 40);
+    expect(versionVolume(map, ACC, DEFAULT)).toBe(60);
+    expect(versionVolume(map, ORI, DEFAULT)).toBe(40);
+  });
+
+  it('没调过的版本用当前全局默认值（默认值变了也跟着变）', () => {
+    const map = setVersionVolume(paired(), ACC, 60);
+    expect(versionVolume(map, ORI, DEFAULT)).toBe(80);
+    expect(versionVolume(map, ORI, 55)).toBe(55);
+    expect(versionVolume(paired(), ACC, 70)).toBe(70);
+  });
+
+  it('没配对的歌不记，始终用全局默认值', () => {
+    const other = 'abcdefghijk';
+    const map = setVersionVolume(paired(), other, 30);
+    expect(map).toEqual(paired());
+    expect(versionVolume(map, other, DEFAULT)).toBe(DEFAULT);
+  });
+
+  it('刷新后还记得各自的音量；没调过的仍然没有值', () => {
+    const st = memStorage();
+    savePairs(setVersionVolume(setOffset(paired(), ACC, 1), ORI, 42), st);
+    const map = loadPairs(st);
+    expect(versionVolume(map, ORI, DEFAULT)).toBe(42);
+    expect(getPair(map, ACC)?.volume).toBeUndefined();
+    expect(versionVolume(map, ACC, DEFAULT)).toBe(DEFAULT);
+    expect(getPair(map, ACC)?.offset).toBe(1);
+  });
+
+  it('音量跟着视频走：互换角色、调对齐都不丢；取消配对后回到默认值', () => {
+    let map = setVersionVolume(setVersionVolume(paired(), ACC, 60), ORI, 30);
+    map = setOffset(swapRoles(map, ACC), ORI, 2);
+    expect(getPair(map, ACC)).toMatchObject({ role: 'original', volume: 60 });
+    expect(getPair(map, ORI)).toMatchObject({ role: 'accompaniment', volume: 30 });
+    map = unpair(map, ACC);
+    expect(versionVolume(map, ACC, DEFAULT)).toBe(DEFAULT);
+  });
+
+  it('越界和脏数据：限制在 0..100，非数字忽略', () => {
+    expect(getPair(setVersionVolume(paired(), ACC, 130), ACC)?.volume).toBe(100);
+    expect(getPair(setVersionVolume(paired(), ACC, -5), ACC)?.volume).toBe(0);
+    const st = memStorage();
+    const raw = JSON.parse(JSON.stringify(paired())) as Record<string, Record<string, unknown>>;
+    raw[ACC].volume = 'loud';
+    raw[ORI].volume = 55.6;
+    st.setItem(PAIRS_KEY, JSON.stringify(raw));
+    const map = loadPairs(st);
+    expect(getPair(map, ACC)?.volume).toBeUndefined();
+    expect(getPair(map, ORI)?.volume).toBe(56);
+  });
+});
+
+describe('切换时的音量渐变', () => {
+  it('分几步走到目标值，最后一步一定是目标值', () => {
+    const steps = volumeRampSteps(80, 40, 240, 40);
+    expect(steps).toHaveLength(6);
+    expect(steps.at(-1)).toBe(40);
+    for (let i = 1; i < steps.length; i++) expect(steps[i]).toBeLessThan(steps[i - 1]);
+    expect(volumeRampSteps(30, 90).at(-1)).toBe(90);
+  });
+
+  it('音量一样或起点读不到就直接设目标值', () => {
+    expect(volumeRampSteps(50, 50)).toEqual([50]);
+    expect(volumeRampSteps(NaN, 70)).toEqual([70]);
   });
 });

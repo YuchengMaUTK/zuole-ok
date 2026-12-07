@@ -22,6 +22,7 @@ export const pairStore = {
   unpair: (videoId: string) => set(P.unpair(map, videoId)),
   swap: (videoId: string) => set(P.swapRoles(map, videoId)),
   setOffset: (videoId: string, offset: number) => set(P.setOffset(map, videoId, offset)),
+  setVolume: (videoId: string, volume: number) => set(P.setVersionVolume(map, videoId, volume)),
 };
 
 export function usePairs(): P.PairMap {

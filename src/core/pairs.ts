@@ -19,6 +19,11 @@ export interface PairEntry {
   offset: number;
   /** 这个 videoId 自己的原始标题（显示时会清洗） */
   title: string;
+  /**
+   * 这个版本自己的「伴奏」音量（IFrame setVolume 0..100）。不同上传者的视频响度差很多，
+   * 所以原唱、伴奏各记各的；没调过就是 undefined，用全局默认音量。
+   */
+  volume?: number;
 }
 
 export type PairMap = Record<string, PairEntry>;
@@ -118,6 +123,23 @@ export function swapRoles(map: PairMap, videoId: string): PairMap {
   };
 }
 
+export const clampVolume = (v: number) => Math.round(Math.min(100, Math.max(0, Number.isFinite(v) ? v : 0)));
+
+/** 只改这一个版本的音量，另一个版本不动 */
+export function setVersionVolume(map: PairMap, videoId: string, volume: number): PairMap {
+  const e = getPair(map, videoId);
+  if (!e) return map;
+  const v = clampVolume(volume);
+  if (e.volume === v) return map;
+  return { ...map, [videoId]: { ...e, volume: v } };
+}
+
+/** 这个视频该用的音量：配好对且调过的用它自己的，否则用全局默认值 */
+export function versionVolume(map: PairMap, videoId: string, fallback: number): number {
+  const v = getPair(map, videoId)?.volume;
+  return typeof v === 'number' ? v : fallback;
+}
+
 export function setOffset(map: PairMap, videoId: string, offset: number): PairMap {
   const e = getPair(map, videoId);
   if (!e) return map;
@@ -168,6 +190,7 @@ export function deserializePairs(raw: string | null | undefined): PairMap {
         role: o.role,
         offset: clampOffset(typeof o.offset === 'number' ? o.offset : 0),
         title: typeof o.title === 'string' ? o.title : '',
+        ...(typeof o.volume === 'number' && Number.isFinite(o.volume) ? { volume: clampVolume(o.volume) } : {}),
       };
     }
     // 去掉单边的残缺配对

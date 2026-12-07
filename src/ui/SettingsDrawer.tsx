@@ -71,6 +71,7 @@ export function SettingsDrawer({ open, onClose, mic, settings, version, onNudge,
               </button>
             </div>
             <p className="drawer-tip">切换后歌词对不上就调这里，会记住</p>
+            <p className="drawer-tip">两个版本的伴奏音量各自记住</p>
             <div className="align-row align-row-links">
               <button type="button" className="link-btn" onClick={onSwap}>
                 现在是{roleLabel(version.role)}，认反了？互换

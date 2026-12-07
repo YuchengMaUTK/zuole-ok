@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { canonicalWatchUrl, fetchVideoMeta, playerErrorMessage } from '../core/youtube';
 import { peekNext } from '../core/queue';
 import { visibilityAction } from '../core/session';
-import { getPair, guessRoles, mapTime, pairDisplayTitle, roleLabel, otherRole } from '../core/pairs';
+import { getPair, guessRoles, mapTime, pairDisplayTitle, roleLabel, otherRole, versionVolume } from '../core/pairs';
+import { VOLUME_RAMP_STEP_MS, volumeRampSteps } from '../core/volumeRamp';
 import { isIpHost } from '../core/origin';
 import { getPreset } from '../core/presets';
 import { PROGRESS_SAVE_MS, clearProgress, loadProgress, resumeStart, saveProgress } from '../core/progress';
@@ -130,8 +131,18 @@ export function Sing({ active, onHome }: Props) {
   const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useState<MixerSettings>(() => loadSettings());
   const mic = useMic(settings, setSettings);
-  const accVolumeRef = useRef(settings.accompanimentVolume);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  /** 播放器现在该是的音量（当前版本自己的，或全局默认） */
+  const accVolumeRef = useRef(versionVolume(pairStore.get(), current.videoId, settings.accompanimentVolume));
   const lastLocalVolumeChange = useRef(0);
+  /** 切换后等新视频开始播放再渐变到它自己的音量；这期间不把播放器读到的音量当成用户调的 */
+  const volumeCtl = useRef<{ pendingVideoId: string | null; timer: number; fallback: number; busyUntil: number }>({
+    pendingVideoId: null,
+    timer: 0,
+    fallback: 0,
+    busyUntil: 0,
+  });
 
   /** 播放器里实际加载的是哪一项（key 区分同一首歌点了两次） */
   const loadedRef = useRef<{ key: string; videoId: string; start: number }>({
@@ -179,12 +190,119 @@ export function Sing({ active, onHome }: Props) {
     if (mic.error) notify({ kind: 'error', text: mic.error });
   }, [mic.error, notify]);
 
-  const onAccompanimentVolume = useCallback((v: number) => {
-    accVolumeRef.current = v;
-    lastLocalVolumeChange.current = Date.now();
-    setSettings((s) => ({ ...s, accompanimentVolume: v }));
-    playerRef.current?.setVolume(v);
+  /** 存音量：配好对的版本存给它自己，普通歌曲存成全局默认值 */
+  const storeVolume = useCallback((v: number) => {
+    const cur = queueStore.get().current;
+    if (cur && getPair(pairStore.get(), cur.videoId)) pairStore.setVolume(cur.videoId, v);
+    else setSettings((s) => ({ ...s, accompanimentVolume: v }));
   }, []);
+
+  const stopRamp = useCallback(() => {
+    const c = volumeCtl.current;
+    window.clearInterval(c.timer);
+    window.clearTimeout(c.fallback);
+    c.timer = 0;
+    c.fallback = 0;
+  }, []);
+
+  /** 设最终音量，并确保没被静音（换视频后播放器偶尔会带着静音状态） */
+  const enforceVolume = useCallback(() => {
+    const p = playerRef.current;
+    if (!p) return;
+    p.setVolume(accVolumeRef.current);
+    if (typeof p.isMuted === 'function' && p.isMuted()) p.unMute();
+  }, []);
+
+  /** 从播放器现在的音量分几步渐变到 accVolumeRef（约 240 ms），最后一步之后再确认一次 */
+  const rampVolume = useCallback(() => {
+    const p = playerRef.current;
+    if (!p) return;
+    stopRamp();
+    const from = typeof p.getVolume === 'function' ? p.getVolume() : NaN;
+    const steps = volumeRampSteps(from, accVolumeRef.current);
+    const c = volumeCtl.current;
+    c.busyUntil = Date.now() + steps.length * VOLUME_RAMP_STEP_MS + 1500;
+    if (typeof p.isMuted === 'function' && p.isMuted()) p.unMute();
+    let i = 0;
+    c.timer = window.setInterval(() => {
+      const pl = playerRef.current;
+      if (!pl || i >= steps.length) {
+        stopRamp();
+        enforceVolume();
+        return;
+      }
+      pl.setVolume(steps[i++]);
+    }, VOLUME_RAMP_STEP_MS);
+  }, [stopRamp, enforceVolume]);
+
+  /**
+   * 换视频之前调用：记下新视频该用的音量，等它开始播放（或暂停中 cue 好）再渐变过去。
+   * 旧视频在新视频出声之前一直保持原音量，所以听不到跳变；播放器迟迟没回应就 4 秒后直接设好。
+   */
+  const expectVolumeFor = useCallback(
+    (videoId: string) => {
+      stopRamp();
+      const c = volumeCtl.current;
+      accVolumeRef.current = versionVolume(pairStore.get(), videoId, settingsRef.current.accompanimentVolume);
+      c.pendingVideoId = videoId;
+      c.busyUntil = Date.now() + 5000;
+      c.fallback = window.setTimeout(() => {
+        if (c.pendingVideoId !== videoId) return;
+        c.pendingVideoId = null;
+        enforceVolume();
+      }, 4000);
+    },
+    [stopRamp, enforceVolume],
+  );
+
+  /**
+   * 播放器状态变了：在等的新视频开始播放 → 渐变；暂停中切换（cue 好）→ 直接设好。
+   * loadVideoById 一开始会先报一次 PAUSED（getVideoData 已经是新视频），不能当成“已就绪”。
+   */
+  const onVolumeState = useCallback(
+    (st: number) => {
+      const c = volumeCtl.current;
+      const p = playerRef.current;
+      if (!c.pendingVideoId || !p) return;
+      const vid = p.getVideoData?.()?.video_id;
+      if (vid && vid !== c.pendingVideoId) return;
+      if (st === PlayerState.PLAYING) {
+        c.pendingVideoId = null;
+        window.clearTimeout(c.fallback);
+        rampVolume();
+      } else if (st === PlayerState.CUED) {
+        c.pendingVideoId = null;
+        stopRamp();
+        enforceVolume();
+        c.busyUntil = Date.now() + 1500;
+      }
+    },
+    [rampVolume, stopRamp, enforceVolume],
+  );
+
+  const onAccompanimentVolume = useCallback(
+    (v: number) => {
+      stopRamp();
+      volumeCtl.current.pendingVideoId = null;
+      accVolumeRef.current = v;
+      lastLocalVolumeChange.current = Date.now();
+      storeVolume(v);
+      playerRef.current?.setVolume(v);
+    },
+    [stopRamp, storeVolume],
+  );
+
+  // 当前视频该用的音量变了但不是因为换视频（取消配对、改全局默认值等）：渐变过去
+  const wantVolume = versionVolume(pairs, current.videoId, settings.accompanimentVolume);
+  useEffect(() => {
+    if (wantVolume === accVolumeRef.current) return;
+    // 换视频的流程（切歌 / 切版本）里会处理；播放器还没换到这一首时也先不动
+    if (volumeCtl.current.pendingVideoId || loadedRef.current.key !== current.key) return;
+    accVolumeRef.current = wantVolume;
+    rampVolume();
+  }, [wantVolume, current.key, rampVolume]);
+
+  useEffect(() => stopRamp, [stopRamp]);
 
   // 直接打开演唱页链接时补充获取标题（失败就不显示标题，不打扰用户）
   const needMeta = !current.title;
@@ -209,8 +327,9 @@ export function Sing({ active, onHome }: Props) {
     switchRef.current = null;
     saveProgress({ videoId: cur.videoId, seconds: start });
     setTime({ current: start, duration: 0 });
+    expectVolumeFor(cur.videoId);
     p.loadVideoById({ videoId: cur.videoId, startSeconds: start });
-  }, []);
+  }, [expectVolumeFor]);
 
   useEffect(() => {
     syncPlayer();
@@ -245,11 +364,12 @@ export function Sing({ active, onHome }: Props) {
     setTime((t) => ({ current: target, duration: t.duration }));
     if (import.meta.env.DEV) console.info('[ktv] 切换', roleLabel(from.role), '→', roleLabel(to.role), { from: now, to: target, offset: from.offset });
     if (p) {
+      expectVolumeFor(from.partner);
       if (paused) p.cueVideoById({ videoId: from.partner, startSeconds: target });
       else p.loadVideoById({ videoId: from.partner, startSeconds: target });
     }
     return true;
-  }, []);
+  }, [expectVolumeFor]);
 
   /** 粘贴了另一个版本：猜谁是原唱、谁是伴奏，存好配对，然后切过去 */
   const onPair = useCallback(
@@ -341,8 +461,8 @@ export function Sing({ active, onHome }: Props) {
     [notify, switchVersion],
   );
 
-  const handlersRef = useRef({ onEnded, onPlayerError, syncPlayer });
-  handlersRef.current = { onEnded, onPlayerError, syncPlayer };
+  const handlersRef = useRef({ onEnded, onPlayerError, syncPlayer, onVolumeState });
+  handlersRef.current = { onEnded, onPlayerError, syncPlayer, onVolumeState };
 
   // 创建官方 IFrame 播放器（整个页面生命周期只建一次；切歌用 loadVideoById，回首页只是隐藏暂停）
   useEffect(() => {
@@ -373,12 +493,14 @@ export function Sing({ active, onHome }: Props) {
               // 仅开发模式：方便在控制台检查 __ktvPlayer.getPlayerState() / getCurrentTime()
               if (import.meta.env.DEV) (window as unknown as { __ktvPlayer?: YTPlayer }).__ktvPlayer = e.target;
               e.target.setVolume(accVolumeRef.current);
+              if (e.target.isMuted?.()) e.target.unMute();
               e.target.playVideo();
               // 播放器准备期间已经切过歌
               handlersRef.current.syncPlayer();
             },
             onStateChange: (e) => {
               setState(e.data);
+              handlersRef.current.onVolumeState(e.data);
               if (e.data === PlayerState.PLAYING) queueStore.markPlaying();
               if (e.data === PlayerState.ENDED) handlersRef.current.onEnded();
             },
@@ -419,14 +541,17 @@ export function Sing({ active, onHome }: Props) {
         saveProgress({ videoId: loadedRef.current.videoId, seconds: now });
       }
       // 用户在 YouTube 自带控件里调了音量时同步滑杆（刚拖过滑杆的 1.5 秒内不同步，避免回跳）
-      const vol = Date.now() - lastLocalVolumeChange.current > 1500 ? p.getVolume?.() : undefined;
+      // 换视频、渐变期间不同步（那时读到的是过渡值）
+      const c = volumeCtl.current;
+      const quiet = Date.now() - lastLocalVolumeChange.current > 1500 && !c.pendingVideoId && !c.timer && Date.now() > c.busyUntil;
+      const vol = quiet ? p.getVolume?.() : undefined;
       if (typeof vol === 'number' && Number.isFinite(vol) && Math.round(vol) !== accVolumeRef.current) {
         accVolumeRef.current = Math.round(vol);
-        setSettings((s) => ({ ...s, accompanimentVolume: Math.round(vol) }));
+        storeVolume(Math.round(vol));
       }
     }, 500);
     return () => window.clearInterval(id);
-  }, []);
+  }, [storeVolume]);
 
   // 回首页（隐藏）→ 暂停；从首页“继续”（重新显示）→ 同一首直接接着播，不 seek、不重新加载
   const wasActiveRef = useRef(active);
@@ -587,7 +712,7 @@ export function Sing({ active, onHome }: Props) {
             disabled={!mic.supported}
             className={`mic-btn${mic.on ? ' is-on' : ''}${mic.busy ? ' is-busy' : ''}`}
           />
-          <Slider label="伴奏" value={settings.accompanimentVolume} max={100} step={1} onChange={onAccompanimentVolume} />
+          <Slider label="伴奏" value={wantVolume} max={100} step={1} onChange={onAccompanimentVolume} />
           <Slider label="人声" value={settings.micVolume} max={1} step={0.01} onChange={mic.setVolume} />
           <Slider
             label="音效"
