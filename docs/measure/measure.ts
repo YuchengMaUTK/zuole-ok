@@ -14,7 +14,7 @@ import { PRESETS, PRESET_ORDER, sendLevels, type PresetId } from '../../src/core
 const SR = 48000;
 const SECONDS = 6;
 /**
- * 人声实际增益：1.4 = Eason 本机存的旧刻度 0.7 × 旧上限 2。
+ * 人声实际增益：1.4 = 一组典型旧设置的刻度 0.7 × 旧上限 2。
  * 按实际增益而不是滑块位置固定，前后两次测量（MAX_MIC_GAIN 2 → 4）才可比。
  */
 export const MIC_GAIN = 1.4;

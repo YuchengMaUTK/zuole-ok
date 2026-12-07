@@ -715,7 +715,7 @@ describe('设置持久化', () => {
   });
   it('旧版（无 version）设置迁移到新刻度：滑块位置变了，实际人声增益和回声/混响送量不变', () => {
     const st = memStorage();
-    // Eason 本机：人声 0.7（旧增益 1.4）、音效 0.5、伴奏 60
+    // 旧版设置示例：人声 0.7（旧增益 1.4）、音效 0.5、伴奏 60
     st.setItem('ktv.mixer.v1', JSON.stringify({ deviceId: 'd', micVolume: 0.7, effect: 0.5, preset: 'concert', accompanimentVolume: 60, headphoneTipShown: true }));
     const s = loadSettings(st);
     expect(s).toMatchObject({ deviceId: 'd', preset: 'concert', accompanimentVolume: 60, headphoneTipShown: true });
