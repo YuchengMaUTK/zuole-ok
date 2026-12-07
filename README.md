@@ -27,7 +27,7 @@
 5. **已点**：一首唱完自动接下一首；可以置顶、上移 / 下移、删除、拖动排序。回首页不会打断演唱，刷新后从上次的位置接着唱。
 6. **原唱 / 伴奏切换**：YouTube 不能给视频换音轨，所以把同一首歌的原唱视频和伴奏视频配成一对，切换时在同一个播放器里换视频并按进度接着放。没配对时点按钮，粘贴另一个版本的链接就配好；两个版本前奏长度不同可以在设置里 ±0.5 秒微调，会记住。
 7. 标题只显示“歌名 · 歌手”，自动去掉“卡拉伴奏版”“〈華語〉”“【…】”这类标签。
-8. 按“全屏”让整个演唱页（视频 + 控制条）全屏，适合接电视；Esc 退出。
+8. 按“全屏”让整个演唱页（视频 + 控制条）全屏，适合接电视；Esc 退出。iPhone 不支持让整个页面全屏，那里不显示这个按钮，用播放器自带的全屏键。手机上怎么用见[手机上用](#手机上用)。
 
 ### 建议戴有线耳机唱
 
@@ -35,6 +35,27 @@
 - 蓝牙耳机 / 麦克风延迟较高，自己的声音会明显慢半拍，建议换有线的。手持麦或 USB 麦比耳机线控麦效果好。
 - 声音从 HDMI 送到电视时，电视自身的音频处理通常还会额外增加几十毫秒延迟，建议打开电视的“游戏模式”，或者直接在电脑上插有线耳机监听。
 - 设置里显示的监听延迟只是浏览器给出的估计区间，不含蓝牙、电视等设备自身的延迟。
+
+## 手机上用
+
+布局按实际视口大小切换（不看设备型号），转屏、折叠屏展开 / 合上时立刻适配，播放不中断（同一个播放器、不重新加载、麦克风不重新申请），已点和面板的开关状态保留。
+
+- **竖屏手机**：视频在上面占满宽度（16:9），下面是歌名、播放 / 重唱 / 切歌 / 原唱伴奏、点歌框（带“粘贴”按钮），底部一排：麦克风、调音、已点、设置、首页。已点、调音（伴奏 / 人声 / 音效三个滑杆）、设置都从视频下方弹出，不盖住视频；已点默认收起。矮屏（iPhone SE、折叠屏外屏）面板展开时会盖住底部那一排，多留点高度。
+- **横屏手机**：视频尽量大，控制条一行；放起来几秒没人碰就收起，点视频两边的黑边（或右下角的小按钮）再出来。播放器上不叠任何东西。
+- **折叠屏内屏 / 平板**：竖着用时视频更大、播放控制和点歌框并一行、已点默认展开；横着用和平板一样是桌面布局，已点在侧边。
+- 首页有“粘贴”按钮（浏览器支持读剪贴板时才显示；拒绝权限就什么都不做）。
+- 已点里的置顶、上移、下移、删除在触屏上直接显示；拖动排序只支持鼠标。
+
+手机浏览器的限制（如实处理，不假装能用）：
+
+| 限制 | 怎么处理 | 出处 |
+| --- | --- | --- |
+| iOS 上网页调不了音量 | iPhone / iPad（含 iPadOS 伪装成 Mac 的情况，用 `navigator.maxTouchPoints` 区分）上伴奏滑杆变灰，旁边提示“用手机音量键调”；也不再从播放器读音量写回各版本记住的音量 | Apple《Safari HTML5 Audio and Video Guide》[Device-Specific Considerations → Volume Control in JavaScript](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/Using_HTML5_Audio_Video/Device-SpecificConsiderations/Device-SpecificConsiderations.html)：“The volume property is not settable in JavaScript. Reading the volume property always returns 1.” YouTube [IFrame API](https://developers.google.com/youtube/iframe_api_reference#setVolume) 的 setVolume 文档没提 iOS |
+| 第一次播放要用户点击 | 想播放之后 3 秒还停在“未开始 / 已就绪”（或收到播放器的 `onAutoplayBlocked`），控制条里出现大的“点一下继续”；点了还不行就提示点视频里的播放键 | Apple 同一文档 “User Control of Downloads Over Cellular Networks”；WebKit [New video policies for iOS](https://webkit.org/blog/6784/new-video-policies-for-ios/)；IFrame API [onAutoplayBlocked](https://developers.google.com/youtube/iframe_api_reference#onAutoplayBlocked)；[Chrome 自动播放策略](https://developer.chrome.com/blog/autoplay/) |
+| 手机上开麦 | 默认不开；第一次开麦提示“手机上建议戴有线耳机；蓝牙耳机延迟大” | iOS Safari 开麦后音频会话切换，外放可能变小声或转到听筒，至今反复出现：WebKit [bug 218012](https://bugs.webkit.org/show_bug.cgi?id=218012)。蓝牙耳机本身有一两百毫秒延迟，用耳机麦时还会切到通话用的低音质模式 |
+| iPhone 不能让整个页面全屏 | 浏览器不支持元素全屏时隐藏全屏按钮，用 YouTube 播放器自带的全屏键 | 判断 `document.fullscreenEnabled` / `webkitFullscreenEnabled` 和元素上的 `requestFullscreen` / `webkitRequestFullscreen` |
+
+以上手机尺寸在桌面浏览器里模拟手机视口和触摸验证过；没有在 iPhone / Android 真机或模拟器上测过，iOS 音量、开麦后的外放变化、自动播放拦截在真机上的具体表现以上面的文档为准。
 
 ## 原则：只用 YouTube 官方嵌入播放器，不下载
 
@@ -57,6 +78,12 @@
 | ![演唱页](docs/screenshots/subpath-sing.png) | ![音效预设](docs/screenshots/ui-presets.png) |
 | **原唱 / 伴奏：未配对，粘贴另一个版本** | **设置里的对齐微调** |
 | ![未配对](docs/screenshots/pair-none.png) | ![对齐](docs/screenshots/pair-align.png) |
+
+| 手机首页 | 手机演唱页 | 调音 | 已点 |
+| --- | --- | --- | --- |
+| ![手机首页](docs/screenshots/mobile-home.png) | ![手机演唱页](docs/screenshots/mobile-sing.png) | ![调音](docs/screenshots/mobile-mixer.png) | ![已点](docs/screenshots/mobile-queue.png) |
+
+![横屏](docs/screenshots/mobile-landscape.png)
 
 ## 本地开发
 
@@ -93,6 +120,7 @@ npm run preview   # 本地预览生产构建：http://localhost:4288/（只监�
 | `src/core/pairs.ts` | 原唱 / 伴奏配对：存取、按标题猜角色、互换、对齐时间差 |
 | `src/core/title.ts` | 标题清洗：去掉伴奏版、语言标签等，拆出“歌名 · 歌手” |
 | `src/core/origin.ts` | 127.0.0.1 → localhost 跳转 |
+| `src/core/mobile.ts` | 手机 / 平板：按视口大小选布局、iOS 音量能力判断、剪贴板、全屏能力、自动播放被拦的判断 |
 | `scripts/check-dist.mjs` | 构建后扫描 dist/：没有调试入口、测量页、本机路径、key / token、sourcemap |
 
 ### 人声效果
